@@ -4,8 +4,11 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use crate::anatomy::{RenderMode, SimParticle, SkinTone, SkinVertex, TargetParticle};
+use crate::anatomy::{RenderMode, SimParticle, SkinFinish, SkinTone, SkinVertex, TargetParticle};
 use crate::theme::AppPalette;
+
+pub const SHADOW_MAP_SIZE: u32 = 2048;
+pub const THERMAL_MAP_SIZE: u32 = 512;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -31,9 +34,29 @@ pub struct RenderUniforms {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
+pub struct ShadowUniforms {
+    pub light_view_proj: [[f32; 4]; 4],
+    pub breath_heart: [f32; 4],
+    pub touch_pos: [f32; 4],
+    pub touch_vel: [f32; 4],
+    pub touch_extra: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct ThermalUniforms {
+    pub uv_touch: [f32; 4],
+    pub params: [f32; 4],
+    pub dims: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 pub struct SkinUniforms {
     pub view_proj: [[f32; 4]; 4],
+    pub light_view_proj: [[f32; 4]; 4],
     pub cam_pos: [f32; 4],
+    pub light_dir: [f32; 4],
     pub albedo: [f32; 4],
     pub sss_color: [f32; 4],
     pub rim_cool: [f32; 4],
@@ -41,6 +64,22 @@ pub struct SkinUniforms {
     pub touch_pos: [f32; 4],
     pub touch_vel: [f32; 4],
     pub touch_extra: [f32; 4],
+}
+
+/// Computes normalized direction toward the movable warm key light and a tight orthographic
+/// light-space view-projection matrix for crisp 2048x2048 PCF self-shadowing.
+pub fn compute_key_light(light_azimuth: f32, light_elevation: f32) -> (Vec3, Mat4) {
+    let ce = light_elevation.cos();
+    let dir = Vec3::new(
+        light_azimuth.sin() * ce,
+        light_elevation.sin(),
+        light_azimuth.cos() * ce,
+    )
+    .normalize();
+    let eye = dir * 2.6;
+    let view = Mat4::look_at_rh(eye, Vec3::new(0.0, 0.05, 0.0), Vec3::Y);
+    let proj = Mat4::orthographic_rh(-1.05, 1.05, -1.08, 1.08, 0.25, 5.8);
+    (dir, proj * view)
 }
 
 pub struct ScenePipelines {
@@ -58,7 +97,18 @@ pub struct ScenePipelines {
     render_bgl: wgpu::BindGroupLayout,
     pub particle_count: usize,
 
-    // Realistic Subdivided Skin PBR/SSS Pipeline
+    // 2048x2048 PCF Shadow Map pipeline
+    shadow_pipeline: wgpu::RenderPipeline,
+    shadow_uniform_buf: wgpu::Buffer,
+    shadow_bg: wgpu::BindGroup,
+    shadow_view: wgpu::TextureView,
+
+    // 512x512 Persistent GPU UV Thermal & Sheen Memory Compute pipeline
+    thermal_pipeline: wgpu::ComputePipeline,
+    thermal_uniform_buf: wgpu::Buffer,
+    thermal_bg: wgpu::BindGroup,
+
+    // Realistic Subdivided Skin PBR/SSS/Shadow/Thermal Pipeline
     skin_pipeline: wgpu::RenderPipeline,
     skin_uniform_buf: wgpu::Buffer,
     skin_bg: wgpu::BindGroup,
@@ -83,11 +133,20 @@ impl ScenePipelines {
             label: Some("render.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/render.wgsl").into()),
         });
+        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shadow.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/shadow.wgsl").into()),
+        });
+        let thermal_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("thermal.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/thermal.wgsl").into()),
+        });
         let skin_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("skin.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/skin.wgsl").into()),
         });
 
+        // 1. Particle Compute & Render Layouts
         let compute_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("compute_bgl"),
             entries: &[
@@ -179,7 +238,6 @@ impl ScenePipelines {
             bind_group_layouts: &[&render_bgl],
             push_constant_ranges: &[],
         });
-
         let make_particle_pipeline = |depth: Option<wgpu::DepthStencilState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particle_render"),
@@ -235,12 +293,66 @@ impl ScenePipelines {
             },
         }));
 
-        // Realistic Subdivided Skin Pipeline
-        let skin_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("skin_bgl"),
+        // Shared 4-attribute SkinVertex layout
+        let skin_vertex_attrs = [
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 0,
+                shader_location: 0,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 16,
+                shader_location: 1,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 32,
+                shader_location: 2,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 48,
+                shader_location: 3,
+            },
+        ];
+        let skin_vbl = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<SkinVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &skin_vertex_attrs,
+        };
+
+        // 2. 2048x2048 PCF Shadow Map Resources & Pipeline
+        let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow_map_2048"),
+            size: wgpu::Extent3d {
+                width: SHADOW_MAP_SIZE,
+                height: SHADOW_MAP_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_view = shadow_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow_pcf_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+
+        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow_bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -248,6 +360,165 @@ impl ScenePipelines {
                 },
                 count: None,
             }],
+        });
+        let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow_layout"),
+            bind_group_layouts: &[&shadow_bgl],
+            push_constant_ranges: &[],
+        });
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow_pipeline"),
+            layout: Some(&shadow_layout),
+            vertex: wgpu::VertexState {
+                module: &shadow_shader,
+                entry_point: Some("vs_main"),
+                buffers: std::slice::from_ref(&skin_vbl),
+                compilation_options: Default::default(),
+            },
+            fragment: None,
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: Some(wgpu::Face::Front), // Front-face culling eliminates self-shadow acne!
+                front_face: wgpu::FrontFace::Ccw,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 1.5,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let shadow_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shadow_uniforms"),
+            size: std::mem::size_of::<ShadowUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow_bg"),
+            layout: &shadow_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_uniform_buf.as_entire_binding(),
+            }],
+        });
+
+        // 3. 512x512 Persistent GPU UV Thermal Memory Compute Pipeline
+        let thermal_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("thermal_uv_buf"),
+            size: (THERMAL_MAP_SIZE as u64) * (THERMAL_MAP_SIZE as u64) * 16,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let thermal_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("thermal_uniforms"),
+            size: std::mem::size_of::<ThermalUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let thermal_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("thermal_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let thermal_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("thermal_layout"),
+            bind_group_layouts: &[&thermal_bgl],
+            push_constant_ranges: &[],
+        });
+        let thermal_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("thermal_compute"),
+            layout: Some(&thermal_layout),
+            module: &thermal_shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let thermal_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("thermal_bg"),
+            layout: &thermal_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: thermal_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: thermal_buf.as_entire_binding(),
+                },
+            ],
+        });
+
+        // 4. Photorealistic Skin PBR/SSS/Shadow/Thermal Pipeline
+        let skin_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("skin_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
         let skin_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("skin_layout"),
@@ -260,27 +531,7 @@ impl ScenePipelines {
             vertex: wgpu::VertexState {
                 module: &skin_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<SkinVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 0,
-                            shader_location: 0,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 16,
-                            shader_location: 1,
-                        },
-                        wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Float32x4,
-                            offset: 32,
-                            shader_location: 2,
-                        },
-                    ],
-                }],
+                buffers: std::slice::from_ref(&skin_vbl),
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -332,10 +583,24 @@ impl ScenePipelines {
         let skin_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("skin_bg"),
             layout: &skin_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: skin_uniform_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: skin_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: thermal_buf.as_entire_binding(),
+                },
+            ],
         });
 
         let skin_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -371,6 +636,13 @@ impl ScenePipelines {
             compute_bgl,
             render_bgl,
             particle_count: initial_targets.len(),
+            shadow_pipeline,
+            shadow_uniform_buf,
+            shadow_bg,
+            shadow_view,
+            thermal_pipeline,
+            thermal_uniform_buf,
+            thermal_bg,
             skin_pipeline,
             skin_uniform_buf,
             skin_bg,
@@ -522,6 +794,26 @@ impl ScenePipelines {
         cpass.dispatch_workgroups((self.particle_count as u32).div_ceil(256), 1, 1);
     }
 
+    pub fn dispatch_thermal(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        uniforms: &ThermalUniforms,
+    ) {
+        queue.write_buffer(&self.thermal_uniform_buf, 0, bytemuck::bytes_of(uniforms));
+        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("thermal_uv_pass"),
+            timestamp_writes: None,
+        });
+        cpass.set_pipeline(&self.thermal_pipeline);
+        cpass.set_bind_group(0, &self.thermal_bg, &[]);
+        cpass.dispatch_workgroups(
+            THERMAL_MAP_SIZE.div_ceil(16),
+            THERMAL_MAP_SIZE.div_ceil(16),
+            1,
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw_scene(
         &self,
@@ -531,6 +823,7 @@ impl ScenePipelines {
         depth_view: &wgpu::TextureView,
         mode: RenderMode,
         bg_linear: [f64; 3],
+        shadow_u: &ShadowUniforms,
         skin_u: &SkinUniforms,
         render_u: &RenderUniforms,
         is_cloud: bool,
@@ -539,13 +832,37 @@ impl ScenePipelines {
         let show_particles = is_cloud || mode == RenderMode::Particles || mode == RenderMode::Veil;
 
         if show_skin {
+            // Pass 0: Render 2048x2048 directional shadow depth map!
+            queue.write_buffer(&self.shadow_uniform_buf, 0, bytemuck::bytes_of(shadow_u));
+            {
+                let mut spass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("shadow_map_pass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.shadow_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                spass.set_pipeline(&self.shadow_pipeline);
+                spass.set_bind_group(0, &self.shadow_bg, &[]);
+                spass.set_vertex_buffer(0, self.skin_vb.slice(..));
+                spass.set_index_buffer(self.skin_ib.slice(..), wgpu::IndexFormat::Uint32);
+                spass.draw_indexed(0..self.skin_index_count, 0, 0..1);
+            }
+
             queue.write_buffer(&self.skin_uniform_buf, 0, bytemuck::bytes_of(skin_u));
         }
         if show_particles {
             queue.write_buffer(&self.render_uniform_buf, 0, bytemuck::bytes_of(render_u));
         }
 
-        // Pass 1: Clear + Realistic Skin (if Skin or Veil)
+        // Pass 1: Realistic Skin + Optional Depth-Tested Veil Particles
         if show_skin {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("skin_render_pass"),
@@ -579,14 +896,12 @@ impl ScenePipelines {
             rpass.set_index_buffer(self.skin_ib.slice(..), wgpu::IndexFormat::Uint32);
             rpass.draw_indexed(0..self.skin_index_count, 0, 0..1);
 
-            // Overlay depth-tested luminous constellation particles right over the realistic skin!
             if show_particles {
                 rpass.set_pipeline(&self.particle_pipeline_veil);
                 rpass.set_bind_group(0, &self.render_bg, &[]);
                 rpass.draw(0..6, 0..self.particle_count as u32);
             }
         } else {
-            // Pure Particle Constellation pass
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("particle_only_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -649,7 +964,6 @@ impl GpuContext {
         initial_skin_indices: &[u32],
     ) -> Self {
         let size = window.inner_size();
-        // Prefer pure Vulkan first on Linux/Wayland so Mesa EGL never hooks wl_surface teardown!
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN,
             ..Default::default()
@@ -727,7 +1041,6 @@ impl GpuContext {
     }
 }
 
-/// Offscreen headless Vulkan PNG renderer supporting Skin, Veil, and Particles modes.
 #[allow(clippy::too_many_arguments)]
 pub fn render_offscreen_png(
     mode: RenderMode,
@@ -735,6 +1048,8 @@ pub fn render_offscreen_png(
     skin_verts: &[SkinVertex],
     skin_indices: &[u32],
     skin_tone: SkinTone,
+    skin_finish: SkinFinish,
+    light_angle: f32,
     cam_target: Vec3,
     yaw: f32,
     pitch: f32,
@@ -796,18 +1111,30 @@ pub fn render_offscreen_png(
     let proj_mat = Mat4::perspective_rh(
         38.0_f32.to_radians(),
         width as f32 / height as f32,
-        0.03,
+        0.02,
         30.0,
     );
     let fwd = (cam_target - cam_pos).normalize();
     let right = fwd.cross(Vec3::Y).normalize();
     let up = right.cross(fwd).normalize();
 
+    let (light_dir, light_vp) = compute_key_light(light_angle, 0.44);
     let (albedo, sss, _) = skin_tone.colors();
-    let veil_dim = if mode == RenderMode::Veil { 0.72 } else { 1.0 };
+    let veil_dim = if mode == RenderMode::Veil { 0.78 } else { 1.0 };
+
+    let shadow_u = ShadowUniforms {
+        light_view_proj: light_vp.to_cols_array_2d(),
+        breath_heart: [0.5, 0.25, 0.25, 0.0],
+        touch_pos: [0.0; 4],
+        touch_vel: [0.0; 4],
+        touch_extra: [0.28, 0.0, 0.0, 0.0],
+    };
+
     let skin_u = SkinUniforms {
         view_proj: (proj_mat * view_mat).to_cols_array_2d(),
+        light_view_proj: light_vp.to_cols_array_2d(),
         cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z, 0.0],
+        light_dir: [light_dir.x, light_dir.y, light_dir.z, 0.65],
         albedo: [albedo[0], albedo[1], albedo[2], 0.5],
         sss_color: [sss[0], sss[1], sss[2], 0.25],
         rim_cool: [
@@ -822,17 +1149,17 @@ pub fn render_offscreen_png(
             palette.warm_ember[2],
             0.25,
         ],
-        touch_pos: [0.0, 0.0, 0.0, 0.0],
-        touch_vel: [0.0, 0.0, 0.0, 0.0],
-        touch_extra: [0.28, 0.0, 0.85, 0.0],
+        touch_pos: [0.0; 4],
+        touch_vel: [0.0; 4],
+        touch_extra: [0.28, skin_finish.sheen_param(), 0.90, 0.0],
     };
 
     let density_scale = (200_000.0 / targets.len() as f32).sqrt().clamp(0.70, 1.25);
     let particle_alpha = if mode == RenderMode::Veil { 0.20 } else { 0.34 };
     let particle_size = if mode == RenderMode::Veil {
-        0.0022
+        0.0020
     } else {
-        0.0028
+        0.0026
     };
     let render_u = RenderUniforms {
         view_proj: (proj_mat * view_mat).to_cols_array_2d(),
@@ -874,6 +1201,7 @@ pub fn render_offscreen_png(
         &depth_view,
         mode,
         palette.bg_linear(),
+        &shadow_u,
         &skin_u,
         &render_u,
         is_cloud,

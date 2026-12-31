@@ -4,7 +4,9 @@ use egui::{
 };
 use std::fs;
 
-use crate::anatomy::{DensityPreset, FigureSex, FormKind, PairMode, RenderMode, SkinTone};
+use crate::anatomy::{
+    DensityPreset, FigureSex, FormKind, PairMode, RenderMode, SkinFinish, SkinTone,
+};
 use crate::contact::TouchGesture;
 use crate::theme::{rgb_to_egui, AppPalette, PaletteMode};
 
@@ -119,12 +121,17 @@ pub struct UiSnapshot {
     pub sex_morph: f32,
     pub sculpt_tone: f32,
     pub skin_tone: SkinTone,
+    pub skin_finish: SkinFinish,
     pub skin_texture_detail: f32,
     pub pair_mode: PairMode,
     pub form: FormKind,
     pub density: DensityPreset,
     pub gesture: TouchGesture,
     pub palette_mode: PaletteMode,
+    pub light_angle: f32,
+    pub shadow_softness: f32,
+    pub candle_flicker: bool,
+    pub thermal_memory: bool,
     pub reach: f32,
     pub weight: f32,
     pub reduced_motion: bool,
@@ -147,12 +154,18 @@ pub struct UiActions {
     pub set_sex_morph: Option<f32>,
     pub set_sculpt_tone: Option<f32>,
     pub set_skin_tone: Option<SkinTone>,
+    pub set_skin_finish: Option<SkinFinish>,
     pub set_skin_texture_detail: Option<f32>,
     pub set_pair_mode: Option<PairMode>,
     pub set_form: Option<FormKind>,
     pub set_density: Option<DensityPreset>,
     pub set_gesture: Option<TouchGesture>,
     pub set_palette_mode: Option<PaletteMode>,
+    pub set_light_angle: Option<f32>,
+    pub set_shadow_softness: Option<f32>,
+    pub set_candle_flicker: Option<bool>,
+    pub set_thermal_memory: Option<bool>,
+    pub clear_thermal: bool,
     pub set_reach: Option<f32>,
     pub set_weight: Option<f32>,
     pub set_reduced_motion: Option<bool>,
@@ -439,7 +452,7 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                             );
                             ui.label(editorial_text("What happens when you stop moving your hand?", 21.0, text));
                             ui.label(
-                                RichText::new("Drag softly to caress  ·  Hold still to feel warmth & breath  ·  Right-drag to orbit 360°")
+                                RichText::new("Drag to caress  ·  Hold still for warmth  ·  Right-drag to orbit  ·  Alt-drag to sweep light")
                                     .size(11.5)
                                     .color(muted),
                             );
@@ -635,8 +648,27 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                             });
                         });
 
-                        // --- Atmosphere & Particles ---
-                        section_heading(ui, "ATMOSPHERE & PARTICLES", accent);
+                        // Tactile Skin Finish (Matte / Natural / Dewy Oil)
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Finish").size(12.0).color(muted));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                for fin in SkinFinish::ALL.into_iter().rev() {
+                                    if pill_tab(
+                                        ui,
+                                        fin.label(),
+                                        snap.skin_finish == fin,
+                                        accent,
+                                        text,
+                                        muted,
+                                    ) {
+                                        act.set_skin_finish = Some(fin);
+                                    }
+                                }
+                            });
+                        });
+
+                        // --- Light, Shadow & Atmosphere ---
+                        section_heading(ui, "LIGHT, SHADOW & ATMOSPHERE", accent);
 
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
@@ -652,6 +684,74 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                                     act.set_palette_mode = Some(pm);
                                 }
                             }
+                        });
+
+                        let mut la = snap.light_angle;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Key light").size(12.0).color(muted));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        egui::Slider::new(
+                                            &mut la,
+                                            -std::f32::consts::PI..=std::f32::consts::PI,
+                                        )
+                                        .show_value(false),
+                                    )
+                                    .changed()
+                                {
+                                    act.set_light_angle = Some(la);
+                                }
+                            });
+                        });
+
+                        let mut ss = snap.shadow_softness;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Shadows").size(12.0).color(muted));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(egui::Slider::new(&mut ss, 0.1..=1.0).show_value(false))
+                                    .changed()
+                                {
+                                    act.set_shadow_softness = Some(ss);
+                                }
+                            });
+                        });
+
+                        ui.horizontal(|ui| {
+                            let mut cf = snap.candle_flicker;
+                            if ui
+                                .checkbox(
+                                    &mut cf,
+                                    RichText::new("Candle flicker").size(11.5).color(muted),
+                                )
+                                .changed()
+                            {
+                                act.set_candle_flicker = Some(cf);
+                            }
+                            let mut tm = snap.thermal_memory;
+                            if ui
+                                .checkbox(
+                                    &mut tm,
+                                    RichText::new("Heat trails").size(11.5).color(muted),
+                                )
+                                .changed()
+                            {
+                                act.set_thermal_memory = Some(tm);
+                            }
+                        });
+
+                        ui.horizontal(|ui| {
+                            if pill_tab(ui, "Cool Heat (C)", false, accent, text, muted) {
+                                act.clear_thermal = true;
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new("Alt+Drag sweeps light")
+                                        .size(10.0)
+                                        .color(muted),
+                                );
+                            });
                         });
 
                         ui.horizontal(|ui| {

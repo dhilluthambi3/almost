@@ -13,7 +13,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 #[cfg(target_os = "linux")]
@@ -21,10 +21,16 @@ use winit::platform::wayland::WindowAttributesExtWayland;
 #[cfg(target_os = "linux")]
 use winit::platform::x11::WindowAttributesExtX11;
 
-use crate::anatomy::{DensityPreset, FormKind, PairMode, RenderMode, SkinTone, SubdividedAnatomy};
+use crate::anatomy::{
+    raycast_skin_mesh, DensityPreset, FormKind, PairMode, RenderMode, SkinFinish, SkinTone,
+    SkinVertex, SubdividedAnatomy,
+};
 use crate::audio::NativeAudio;
 use crate::contact::{ContactState, TouchGesture};
-use crate::gpu::{render_offscreen_png, GpuContext, RenderUniforms, SimUniforms, SkinUniforms};
+use crate::gpu::{
+    compute_key_light, render_offscreen_png, GpuContext, RenderUniforms, ShadowUniforms,
+    SimUniforms, SkinUniforms, ThermalUniforms, THERMAL_MAP_SIZE,
+};
 use crate::theme::{AppPalette, PaletteMode};
 use crate::ui::{apply_luxury_theme, draw_gallery_ui, install_typography, UiSnapshot};
 
@@ -38,12 +44,15 @@ struct AlmostApp {
     egui_ctx: egui::Context,
     audio: NativeAudio,
     anatomy: SubdividedAnatomy,
+    cached_skin_verts: Vec<SkinVertex>,
+    cached_skin_indices: Vec<u32>,
 
     // Artistic & anatomical state
     render_mode: RenderMode,
     sex_morph: f32, // 0.0 = Female .. 1.0 = Male (continuous live morph!)
     sculpt_tone: f32,
     skin_tone: SkinTone,
+    skin_finish: SkinFinish,
     skin_texture_detail: f32,
     pair_mode: PairMode,
     form: FormKind,
@@ -52,6 +61,12 @@ struct AlmostApp {
     gesture: TouchGesture,
     palette_mode: PaletteMode,
     palette: AppPalette,
+    light_angle: f32,
+    shadow_softness: f32,
+    candle_flicker: bool,
+    thermal_memory: bool,
+    pending_clear_thermal: bool,
+    last_hit_uv: Option<Vec2>,
 
     // Camera state
     cam_target: Vec3,
@@ -80,6 +95,7 @@ struct AlmostApp {
     cursor_px: Vec2,
     lmb_down: bool,
     rmb_down: bool,
+    modifiers: ModifiersState,
     pointer_over_ui: bool,
 
     // UI visibility & safety
@@ -99,6 +115,8 @@ impl AlmostApp {
     fn new() -> Self {
         let anatomy = SubdividedAnatomy::load_embedded();
         let form = FormKind::Body;
+        let (cached_skin_verts, cached_skin_indices) =
+            anatomy.build_scene_mesh(form, 0.0, 0.35, PairMode::FemaleMale);
         let (target, yaw, pitch, dist) = form.default_camera();
         let palette_mode = PaletteMode::BlueHour;
         let palette = AppPalette::for_mode(palette_mode);
@@ -110,13 +128,16 @@ impl AlmostApp {
             egui_ctx: egui::Context::default(),
             audio: NativeAudio::try_start(),
             anatomy,
+            cached_skin_verts,
+            cached_skin_indices,
 
-            // Default to Hybrid Veil (realistic SSS sculpted skin + 200k glowing living particles!)
+            // Default to Hybrid Veil (photorealistic shadowed SSS skin + 200k glowing living particles!)
             render_mode: RenderMode::Veil,
             sex_morph: 0.0, // Female
             sculpt_tone: 0.35,
             skin_tone: SkinTone::WarmOlive,
-            skin_texture_detail: 0.85,
+            skin_finish: SkinFinish::Natural,
+            skin_texture_detail: 0.90,
             pair_mode: PairMode::FemaleMale,
             form,
             pre_scatter_form: FormKind::Body,
@@ -124,6 +145,12 @@ impl AlmostApp {
             gesture: TouchGesture::Caress,
             palette_mode,
             palette,
+            light_angle: 1.04,
+            shadow_softness: 0.65,
+            candle_flicker: true,
+            thermal_memory: true,
+            pending_clear_thermal: true,
+            last_hit_uv: None,
 
             cam_target: target,
             cam_desired_target: target,
@@ -148,6 +175,7 @@ impl AlmostApp {
             cursor_px: Vec2::ZERO,
             lmb_down: false,
             rmb_down: false,
+            modifiers: ModifiersState::empty(),
             pointer_over_ui: false,
 
             paused: false,
@@ -193,6 +221,8 @@ impl AlmostApp {
             gpu.pipelines
                 .upload_targets(&gpu.device, &gpu.queue, &targets);
         }
+        self.cached_skin_verts = skin_verts;
+        self.cached_skin_indices = skin_indices;
 
         if animate_particles && !self.reduced_motion {
             self.morph_t = 0.0;
@@ -306,14 +336,15 @@ impl AlmostApp {
         (cam_pos, fwd, right, up, view, proj)
     }
 
-    fn pointer_to_world(
+    fn pointer_to_surface(
         &self,
         width: f32,
         height: f32,
         cam_pos: Vec3,
         view: Mat4,
         proj: Mat4,
-    ) -> Vec3 {
+        try_mesh_hit: bool,
+    ) -> (Vec3, Option<Vec2>) {
         let ndc_x = (self.cursor_px.x / width.max(1.0)) * 2.0 - 1.0;
         let ndc_y = 1.0 - (self.cursor_px.y / height.max(1.0)) * 2.0;
         let inv_vp = (proj * view).inverse();
@@ -323,14 +354,26 @@ impl AlmostApp {
         let p1 = far.truncate() / far.w.max(1e-5);
         let dir = (p1 - p0).normalize_or_zero();
 
+        if try_mesh_hit && self.form != FormKind::Cloud {
+            if let Some(hit) = raycast_skin_mesh(
+                &self.cached_skin_verts,
+                &self.cached_skin_indices,
+                cam_pos,
+                dir,
+            ) {
+                return (hit.point, Some(hit.uv));
+            }
+        }
+
         let plane_n = (cam_pos - self.cam_target).normalize_or_zero();
         let denom = dir.dot(plane_n);
-        if denom.abs() > 1e-4 {
+        let pt = if denom.abs() > 1e-4 {
             let t = (self.cam_target - cam_pos).dot(plane_n) / denom;
             cam_pos + dir * t.max(0.08)
         } else {
             self.cam_target
-        }
+        };
+        (pt, None)
     }
 
     fn render_frame(&mut self, event_loop: &ActiveEventLoop) {
@@ -373,9 +416,12 @@ impl AlmostApp {
 
         let touching = !self.paused
             && self.lmb_down
+            && !self.modifiers.alt_key()
             && !self.pointer_over_ui
             && self.gesture != TouchGesture::Turn;
-        let world_touch = self.pointer_to_world(width, height, cam_pos, view_mat, proj_mat);
+        let (world_touch, hit_uv) =
+            self.pointer_to_surface(width, height, cam_pos, view_mat, proj_mat, touching);
+        self.last_hit_uv = if touching { hit_uv } else { None };
         self.contact
             .step(dt, touching, self.weight, world_touch, self.reduced_motion);
 
@@ -407,12 +453,17 @@ impl AlmostApp {
             sex_morph: self.sex_morph,
             sculpt_tone: self.sculpt_tone,
             skin_tone: self.skin_tone,
+            skin_finish: self.skin_finish,
             skin_texture_detail: self.skin_texture_detail,
             pair_mode: self.pair_mode,
             form: self.form,
             density: self.density,
             gesture: self.gesture,
             palette_mode: self.palette_mode,
+            light_angle: self.light_angle,
+            shadow_softness: self.shadow_softness,
+            candle_flicker: self.candle_flicker,
+            thermal_memory: self.thermal_memory,
             reach: self.reach,
             weight: self.weight,
             reduced_motion: self.reduced_motion,
@@ -463,6 +514,9 @@ impl AlmostApp {
             self.skin_tone = st;
             self.rebuild_geometry(false, false);
         }
+        if let Some(sf) = actions.set_skin_finish {
+            self.skin_finish = sf;
+        }
         if let Some(sd) = actions.set_skin_texture_detail {
             self.skin_texture_detail = sd;
         }
@@ -483,6 +537,24 @@ impl AlmostApp {
         if let Some(pal) = actions.set_palette_mode {
             self.palette_mode = pal;
             self.palette = AppPalette::for_mode(pal);
+        }
+        if let Some(la) = actions.set_light_angle {
+            self.light_angle = la;
+        }
+        if let Some(ss) = actions.set_shadow_softness {
+            self.shadow_softness = ss;
+        }
+        if let Some(cf) = actions.set_candle_flicker {
+            self.candle_flicker = cf;
+        }
+        if let Some(tm) = actions.set_thermal_memory {
+            self.thermal_memory = tm;
+            if !tm {
+                self.pending_clear_thermal = true;
+            }
+        }
+        if actions.clear_thermal {
+            self.pending_clear_thermal = true;
         }
         if let Some(r) = actions.set_reach {
             self.reach = r;
@@ -578,16 +650,86 @@ impl AlmostApp {
                 .dispatch_compute(&mut encoder, &gpu.queue, &sim_u);
         }
 
+        // Update 512x512 Persistent UV Body-Heat, Sheen & Goosebump Memory Buffer
+        if !self.paused && !is_cloud {
+            let (uvx, uvy, uv_active) = match self.last_hit_uv {
+                Some(uv) if self.contact.active && self.thermal_memory => (uv.x, uv.y, 1.0),
+                _ => (0.0, 0.0, 0.0),
+            };
+            let thermal_u = ThermalUniforms {
+                uv_touch: [
+                    uvx,
+                    uvy,
+                    (0.022 + self.reach * 0.055).clamp(0.015, 0.085),
+                    uv_active,
+                ],
+                params: [
+                    dt,
+                    self.contact.pressure,
+                    self.contact.linger_duration,
+                    self.contact.relative_slip,
+                ],
+                dims: [
+                    THERMAL_MAP_SIZE,
+                    THERMAL_MAP_SIZE,
+                    if self.pending_clear_thermal { 1 } else { 0 },
+                    0,
+                ],
+            };
+            self.pending_clear_thermal = false;
+            gpu.pipelines
+                .dispatch_thermal(&mut encoder, &gpu.queue, &thermal_u);
+        }
+
         if !self.paused {
-            let (albedo, sss, _) = self.skin_tone.colors();
-            let veil_dim = if self.render_mode == RenderMode::Veil {
-                0.72
+            let flicker = if self.candle_flicker && !self.reduced_motion {
+                1.0 + (elapsed * 3.7).sin() * 0.032 + (elapsed * 7.3 + 1.1).sin() * 0.018
             } else {
                 1.0
             };
+            let light_yaw = self.light_angle
+                + if self.candle_flicker && !self.reduced_motion {
+                    (elapsed * 1.9).sin() * 0.025
+                } else {
+                    0.0
+                };
+            let (light_dir, light_vp) = compute_key_light(light_yaw, 0.44);
+            let (albedo, sss, _) = self.skin_tone.colors();
+            let veil_dim = if self.render_mode == RenderMode::Veil {
+                0.78
+            } else {
+                1.0
+            };
+            let eff_reach = self.reach * (self.cam_dist / 2.2).clamp(0.26, 1.3);
+
+            let shadow_u = ShadowUniforms {
+                light_view_proj: light_vp.to_cols_array_2d(),
+                breath_heart: [
+                    self.contact.breath_level,
+                    self.contact.heart_pulse,
+                    self.contact.warmth_energy,
+                    0.0,
+                ],
+                touch_pos: [
+                    self.contact.point.x,
+                    self.contact.point.y,
+                    self.contact.point.z,
+                    if self.contact.active { 1.0 } else { 0.0 },
+                ],
+                touch_vel: [
+                    self.contact.velocity.x,
+                    self.contact.velocity.y,
+                    self.contact.velocity.z,
+                    self.contact.pressure,
+                ],
+                touch_extra: [eff_reach, 0.0, 0.0, 0.0],
+            };
+
             let skin_u = SkinUniforms {
                 view_proj: (proj_mat * view_mat).to_cols_array_2d(),
+                light_view_proj: light_vp.to_cols_array_2d(),
                 cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z, elapsed],
+                light_dir: [light_dir.x, light_dir.y, light_dir.z, self.shadow_softness],
                 albedo: [albedo[0], albedo[1], albedo[2], self.contact.breath_level],
                 sss_color: [sss[0], sss[1], sss[2], self.contact.heart_pulse],
                 rim_cool: [
@@ -597,9 +739,9 @@ impl AlmostApp {
                     veil_dim,
                 ],
                 warm_light: [
-                    self.palette.warm_ember[0],
-                    self.palette.warm_ember[1],
-                    self.palette.warm_ember[2],
+                    self.palette.warm_ember[0] * flicker,
+                    self.palette.warm_ember[1] * flicker,
+                    self.palette.warm_ember[2] * flicker,
                     self.contact.warmth_energy,
                 ],
                 touch_pos: [
@@ -615,10 +757,10 @@ impl AlmostApp {
                     self.contact.pressure,
                 ],
                 touch_extra: [
-                    self.reach * (self.cam_dist / 2.2).clamp(0.28, 1.3),
-                    self.contact.linger_duration,
+                    eff_reach,
+                    self.skin_finish.sheen_param(),
                     self.skin_texture_detail,
-                    0.0,
+                    if self.thermal_memory { 1.0 } else { 0.0 },
                 ],
             };
 
@@ -626,9 +768,9 @@ impl AlmostApp {
                 .sqrt()
                 .clamp(0.70, 1.25);
             let p_size = if self.render_mode == RenderMode::Veil {
-                0.0022
+                0.0020
             } else {
-                0.0028
+                0.0026
             };
             let p_alpha = if self.render_mode == RenderMode::Veil {
                 0.20
@@ -647,9 +789,9 @@ impl AlmostApp {
                     p_alpha * density_scale,
                 ],
                 warm_ember: [
-                    self.palette.warm_ember[0],
-                    self.palette.warm_ember[1],
-                    self.palette.warm_ember[2],
+                    self.palette.warm_ember[0] * flicker,
+                    self.palette.warm_ember[1] * flicker,
+                    self.palette.warm_ember[2] * flicker,
                     elapsed,
                 ],
             };
@@ -661,6 +803,7 @@ impl AlmostApp {
                 &gpu.depth_view,
                 self.render_mode,
                 self.palette.bg_linear(),
+                &shadow_u,
                 &skin_u,
                 &render_u,
                 is_cloud,
@@ -741,12 +884,6 @@ impl ApplicationHandler for AlmostApp {
         }
 
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
-        let (skin_verts, skin_indices) = self.anatomy.build_scene_mesh(
-            self.form,
-            self.sex_morph,
-            self.sculpt_tone,
-            self.pair_mode,
-        );
         let initial_targets = self.anatomy.sample_particles(
             self.form,
             self.sex_morph,
@@ -759,8 +896,8 @@ impl ApplicationHandler for AlmostApp {
         let gpu = GpuContext::new(
             Arc::clone(&window),
             &initial_targets,
-            &skin_verts,
-            &skin_indices,
+            &self.cached_skin_verts,
+            &self.cached_skin_indices,
         );
         let egui_state = egui_winit::State::new(
             self.egui_ctx.clone(),
@@ -809,16 +946,28 @@ impl ApplicationHandler for AlmostApp {
                     self.pause("Window lost focus. Contact and audio paused immediately.");
                 }
             }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.modifiers = mods.state();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let next = Vec2::new(position.x as f32, position.y as f32);
                 let delta = next - self.cursor_px;
                 self.cursor_px = next;
 
-                let orbit_active = self.rmb_down
-                    || (self.lmb_down
-                        && !self.pointer_over_ui
-                        && self.gesture == TouchGesture::Turn);
-                if orbit_active && !self.paused {
+                let light_sweep =
+                    self.lmb_down && self.modifiers.alt_key() && !self.pointer_over_ui;
+                let orbit_active = !light_sweep
+                    && (self.rmb_down
+                        || (self.lmb_down
+                            && !self.pointer_over_ui
+                            && self.gesture == TouchGesture::Turn));
+                if light_sweep && !self.paused {
+                    self.light_angle =
+                        (self.light_angle + delta.x * 0.008).rem_euclid(std::f32::consts::TAU);
+                    if self.light_angle > std::f32::consts::PI {
+                        self.light_angle -= std::f32::consts::TAU;
+                    }
+                } else if orbit_active && !self.paused {
                     self.cam_desired_yaw -= delta.x * 0.0052;
                     self.cam_desired_pitch =
                         (self.cam_desired_pitch + delta.y * 0.0044).clamp(-1.15, 1.15);
@@ -891,6 +1040,22 @@ impl ApplicationHandler for AlmostApp {
                         KeyCode::KeyM if !self.paused => {
                             self.cycle_render_mode();
                         }
+                        KeyCode::KeyO if !self.paused => {
+                            self.skin_finish = match self.skin_finish {
+                                SkinFinish::VelvetMatte => SkinFinish::Natural,
+                                SkinFinish::Natural => SkinFinish::DewyOil,
+                                SkinFinish::DewyOil => SkinFinish::VelvetMatte,
+                            };
+                        }
+                        KeyCode::KeyC if !self.paused => {
+                            self.pending_clear_thermal = true;
+                        }
+                        KeyCode::KeyL if !self.paused => {
+                            self.light_angle += 0.42;
+                            if self.light_angle > std::f32::consts::PI {
+                                self.light_angle -= std::f32::consts::TAU;
+                            }
+                        }
                         KeyCode::Space if !self.paused => {
                             self.toggle_scatter();
                         }
@@ -945,6 +1110,8 @@ fn try_run_cli_preview() -> Option<Result<(), String>> {
     let mut pair = PairMode::FemaleMale;
     let mut mode = RenderMode::Veil;
     let mut tone = SkinTone::WarmOlive;
+    let mut finish = SkinFinish::Natural;
+    let mut light_angle = 1.04_f32;
     let mut count = DensityPreset::Velvet.count();
     let mut yaw_override: Option<f32> = None;
 
@@ -975,6 +1142,22 @@ fn try_run_cli_preview() -> Option<Result<(), String>> {
                         "umber" => SkinTone::DeepUmber,
                         _ => SkinTone::WarmOlive,
                     };
+                    i += 1;
+                }
+            }
+            "--finish" => {
+                if let Some(v) = args.get(i + 1) {
+                    finish = match v.as_str() {
+                        "matte" => SkinFinish::VelvetMatte,
+                        "oil" => SkinFinish::DewyOil,
+                        _ => SkinFinish::Natural,
+                    };
+                    i += 1;
+                }
+            }
+            "--light" => {
+                if let Some(v) = args.get(i + 1) {
+                    light_angle = v.parse::<f32>().unwrap_or(light_angle);
                     i += 1;
                 }
             }
@@ -1034,6 +1217,8 @@ fn try_run_cli_preview() -> Option<Result<(), String>> {
         &skin_verts,
         &skin_indices,
         tone,
+        finish,
+        light_angle,
         cam_target,
         yaw,
         pitch,
@@ -1068,6 +1253,8 @@ fn print_help() {
          \x20   --pair <fm|ff|mm>              Pair mode for --form almost (default: fm)\n\
          \x20   --form <body|face|lips|torso|back|hips|hand|almost|cloud>\n\
          \x20   --tone <ivory|olive|bronze|umber>\n\
+         \x20   --finish <matte|natural|oil>   Skin finish (default: natural)\n\
+         \x20   --light <RADIANS>              Key light azimuth angle\n\
          \x20   --density <20000..360000>      GPU particle count (default: 200000)\n\
          \x20   --yaw <RADIANS>                Override camera yaw angle"
     );
