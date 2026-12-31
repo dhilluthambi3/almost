@@ -1,0 +1,10 @@
+MakeHuman hm08 Base Mesh & Macro Targets — CC0 1.0 Universal Public Domain
+
+The anatomical base mesh (`base.obj`) and macro morph targets baked into
+`hm08_body.bin` originate from the MakeHuman Community repository
+(https://github.com/makehumancommunity/makehuman), explicitly released under
+CC0 1.0 Universal (Public Domain Dedication) in September 2020.
+
+Original copyright (C) 2014 Manuel Bastioni; transferred to MakeHuman team
+members and dedicated to the public domain (CC0) in September 2020 by
+Data Collection AB, Joel Palmius, and Jonas Hauquier.

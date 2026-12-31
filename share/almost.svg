@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#271e31"/>
+      <stop offset="100%" stop-color="#120e17"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f2b89b" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#d88d7c" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#8ba5cc" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="26" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="44" fill="url(#glow)" opacity="0.55"/>
+  <!-- Two delicate curved silhouettes almost touching -->
+  <path d="M 38 96 C 36 74, 48 58, 56 44 C 58 39, 55 32, 50 30" fill="none" stroke="#8ba5cc" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+  <path d="M 90 96 C 92 74, 80 58, 72 44 C 70 39, 73 32, 78 30" fill="none" stroke="#e6a88c" stroke-width="2.6" stroke-linecap="round" opacity="0.95"/>
+  <!-- Constellation sparks in the space almost between them -->
+  <circle cx="64" cy="54" r="3.4" fill="#ffe6d0"/>
+  <circle cx="59" cy="62" r="1.8" fill="#f0b096" opacity="0.85"/>
+  <circle cx="69" cy="61" r="1.8" fill="#b4c8e8" opacity="0.85"/>
+  <circle cx="64" cy="70" r="1.4" fill="#f7d3be" opacity="0.75"/>
+  <circle cx="53" cy="48" r="1.4" fill="#9fb6da" opacity="0.75"/>
+  <circle cx="75" cy="48" r="1.4" fill="#f2b89b" opacity="0.8"/>
+  <circle cx="64" cy="42" r="1.2" fill="#e6c4b8" opacity="0.65"/>
+</svg>

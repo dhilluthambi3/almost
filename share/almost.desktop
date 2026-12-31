@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Almost
+Comment=A tactile 3D study of touch, warmth, and the human form
+Exec=almost
+Icon=almost
+Terminal=false
+Type=Application
+Categories=Graphics;Art;3DGraphics;
+Keywords=art;sculpture;particles;touch;3d;anatomy;almost;constellation;
+StartupWMClass=almost
