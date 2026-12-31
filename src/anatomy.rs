@@ -1,7 +1,7 @@
-use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
+use std::collections::HashMap;
 
 static HM08_BYTES: &[u8] = include_bytes!("../assets/anatomy/hm08_body.bin");
 
@@ -171,7 +171,12 @@ impl FormKind {
             Self::Face => (Vec3::new(0.0, 0.72, 0.03), 0.22, 0.04, 0.50),
             Self::Lips => (Vec3::new(0.0, 0.682, 0.085), 0.16, 0.02, 0.24),
             Self::Torso => (Vec3::new(0.0, 0.36, 0.02), 0.28, 0.06, 0.90),
-            Self::Back => (Vec3::new(0.0, 0.28, -0.02), std::f32::consts::PI - 0.26, 0.05, 0.94),
+            Self::Back => (
+                Vec3::new(0.0, 0.28, -0.02),
+                std::f32::consts::PI - 0.26,
+                0.05,
+                0.94,
+            ),
             Self::Hips => (Vec3::new(0.0, -0.02, 0.0), 0.32, 0.06, 0.94),
             Self::Hand => (Vec3::new(-0.46, -0.01, 0.02), -0.18, 0.22, 0.38),
             Self::AlmostTwo => (Vec3::new(0.0, 0.34, 0.0), 0.14, 0.04, 1.98),
@@ -184,27 +189,27 @@ impl FormKind {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct SkinVertex {
-    pub pos_breath: [f32; 4],  // xyz position, w = anatomical breath weight (0..1)
-    pub normal_tag: [f32; 4],  // xyz smooth normal, w = part tag (0=skin, 1=eye, 2=lip_factor)
-    pub uv_extra: [f32; 4],    // xy uv, z = curvature/cavity, w = local softness
+    pub pos_breath: [f32; 4], // xyz position, w = anatomical breath weight (0..1)
+    pub normal_tag: [f32; 4], // xyz smooth normal, w = part tag (0=skin, 1=eye, 2=lip_factor)
+    pub uv_extra: [f32; 4],   // xy uv, z = curvature/cavity, w = local softness
 }
 
 /// GPU target sample for particle constellation & Hybrid Veil (`sim.wgsl` + `render.wgsl`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct TargetParticle {
-    pub pos_breath: [f32; 4],   // xyz rest position, w = breath weight
-    pub normal_curv: [f32; 4],  // xyz exact surface normal, w = landmark accent
-    pub color_size: [f32; 4],   // rgb base tint, a = base point size
+    pub pos_breath: [f32; 4],  // xyz rest position, w = breath weight
+    pub normal_curv: [f32; 4], // xyz exact surface normal, w = landmark accent
+    pub color_size: [f32; 4],  // rgb base tint, a = base point size
 }
 
 /// Live GPU particle state integrated every frame in `sim.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct SimParticle {
-    pub pos_warmth: [f32; 4],  // xyz current world position, w = lingering body-heat warmth
-    pub vel_phase: [f32; 4],   // xyz velocity, w = deterministic phase 0..1
-    pub prev_pos: [f32; 4],    // xyz morph origin snapshot, w = ripple energy
+    pub pos_warmth: [f32; 4], // xyz current world position, w = lingering body-heat warmth
+    pub vel_phase: [f32; 4],  // xyz velocity, w = deterministic phase 0..1
+    pub prev_pos: [f32; 4],   // xyz morph origin snapshot, w = ripple energy
 }
 
 /// Pre-subdivided (~54k vertices, ~108k triangles) shared-topology Female & Male artist human mesh.
@@ -256,14 +261,15 @@ impl SubdividedAnatomy {
     /// (13,518 quads -> 54,072 silky smooth quads = 108,144 triangles) in ~12 ms.
     pub fn load_embedded() -> Self {
         let bytes = HM08_BYTES;
-        assert!(bytes.len() > 20 && &bytes[0..8] == b"ALMOST01", "Invalid hm08_body.bin magic");
+        assert!(
+            bytes.len() > 20 && &bytes[0..8] == b"ALMOST01",
+            "Invalid hm08_body.bin magic"
+        );
 
-        let read_u32 = |off: usize| -> u32 {
-            u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap())
-        };
-        let read_f32 = |off: usize| -> f32 {
-            f32::from_le_bytes(bytes[off..off + 4].try_into().unwrap())
-        };
+        let read_u32 =
+            |off: usize| -> u32 { u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap()) };
+        let read_f32 =
+            |off: usize| -> f32 { f32::from_le_bytes(bytes[off..off + 4].try_into().unwrap()) };
 
         let v_count = read_u32(8) as usize;
         let q_count = read_u32(12) as usize;
@@ -273,13 +279,32 @@ impl SubdividedAnatomy {
         let mut cursor = 20;
         for _ in 0..v_count {
             let fp = Vec3::new(read_f32(cursor), read_f32(cursor + 4), read_f32(cursor + 8));
-            let mp = Vec3::new(read_f32(cursor + 12), read_f32(cursor + 16), read_f32(cursor + 20));
-            let fd = Vec3::new(read_f32(cursor + 24), read_f32(cursor + 28), read_f32(cursor + 32));
-            let md = Vec3::new(read_f32(cursor + 36), read_f32(cursor + 40), read_f32(cursor + 44));
+            let mp = Vec3::new(
+                read_f32(cursor + 12),
+                read_f32(cursor + 16),
+                read_f32(cursor + 20),
+            );
+            let fd = Vec3::new(
+                read_f32(cursor + 24),
+                read_f32(cursor + 28),
+                read_f32(cursor + 32),
+            );
+            let md = Vec3::new(
+                read_f32(cursor + 36),
+                read_f32(cursor + 40),
+                read_f32(cursor + 44),
+            );
             let uv = Vec2::new(read_f32(cursor + 48), read_f32(cursor + 52));
             let tag = bytes[cursor + 56];
             cursor += 60;
-            base_verts.push(BaseVert { fp, mp, fd, md, uv, tag });
+            base_verts.push(BaseVert {
+                fp,
+                mp,
+                fd,
+                md,
+                uv,
+                tag,
+            });
         }
 
         let mut quads = Vec::with_capacity(q_count);
@@ -336,7 +361,12 @@ impl SubdividedAnatomy {
         let mut edge_pts = Vec::with_capacity(edges.len());
         for &(a, b, f0, f1_opt) in &edges {
             if let Some(f1) = f1_opt {
-                edge_pts.push(BaseVert::avg4(base_verts[a], base_verts[b], face_pts[f0], face_pts[f1]));
+                edge_pts.push(BaseVert::avg4(
+                    base_verts[a],
+                    base_verts[b],
+                    face_pts[f0],
+                    face_pts[f1],
+                ));
             } else {
                 edge_pts.push(BaseVert::avg2(base_verts[a], base_verts[b]));
             }
@@ -461,7 +491,11 @@ impl SubdividedAnatomy {
     /// Evaluates blended vertex positions, smooth normals, and anatomical attributes for a single figure.
     /// `sex_morph`: 0.0 = Female .. 1.0 = Male
     /// `sculpt_tone`: 0.0 = soft .. 1.0 = sculpted/athletic
-    pub fn build_single_mesh(&self, sex_morph: f32, sculpt_tone: f32) -> (Vec<SkinVertex>, Vec<u32>) {
+    pub fn build_single_mesh(
+        &self,
+        sex_morph: f32,
+        sculpt_tone: f32,
+    ) -> (Vec<SkinVertex>, Vec<u32>) {
         let m = sex_morph.clamp(0.0, 1.0);
         let t = sculpt_tone.clamp(0.0, 1.0) * 0.72;
         let n = self.female_pos.len();
@@ -476,7 +510,8 @@ impl SubdividedAnatomy {
             .collect();
 
         let normals = compute_smooth_normals(&positions, &self.indices);
-        let vertices = build_skin_vertices(&positions, &normals, &self.uvs, &self.tags, Vec3::ZERO, 0.0);
+        let vertices =
+            build_skin_vertices(&positions, &normals, &self.uvs, &self.tags, Vec3::ZERO, 0.0);
         (vertices, self.indices.clone())
     }
 
@@ -539,7 +574,8 @@ impl SubdividedAnatomy {
             .collect();
 
         let normals = compute_smooth_normals(&positions, &self.indices);
-        let vertices = build_skin_vertices(&positions, &normals, &self.uvs, &self.tags, translate, yaw);
+        let vertices =
+            build_skin_vertices(&positions, &normals, &self.uvs, &self.tags, translate, yaw);
         (vertices, self.indices.clone())
     }
 
@@ -610,14 +646,18 @@ impl SubdividedAnatomy {
         (0..count)
             .into_par_iter()
             .map(|i| {
-                let mut s = (i as u32).wrapping_mul(2654435761).wrapping_add(0x9e37_79b9);
+                let mut s = (i as u32)
+                    .wrapping_mul(2654435761)
+                    .wrapping_add(0x9e37_79b9);
                 let mut rand = || -> f32 {
                     s = s.wrapping_mul(1664525).wrapping_add(1013904223);
                     (s >> 8) as f32 * (1.0 / 16_777_216.0)
                 };
 
                 let target_a = rand() * total;
-                let tri_idx = match cdf.binary_search_by(|a| a.partial_cmp(&target_a).unwrap_or(std::cmp::Ordering::Less)) {
+                let tri_idx = match cdf.binary_search_by(|a| {
+                    a.partial_cmp(&target_a).unwrap_or(std::cmp::Ordering::Less)
+                }) {
                     Ok(idx) | Err(idx) => idx.min(tri_count - 1),
                 };
 
@@ -646,7 +686,8 @@ impl SubdividedAnatomy {
                 // Natural sculptural lighting tint
                 let key = Vec3::new(0.42, 0.56, 0.70).normalize();
                 let wrap = (n.dot(key) * 0.5 + 0.5).clamp(0.0, 1.0);
-                let mut col = cool_shadow.lerp(warm_base, 0.30 + wrap * 0.70) + sss_warm * (1.0 - wrap) * 0.14;
+                let mut col = cool_shadow.lerp(warm_base, 0.30 + wrap * 0.70)
+                    + sss_warm * (1.0 - wrap) * 0.14;
                 let mut landmark = curv * 0.45;
                 let mut size = 0.82 + curv * 0.35;
 
@@ -673,7 +714,7 @@ impl SubdividedAnatomy {
 
 fn compute_smooth_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
     let mut normals = vec![Vec3::ZERO; positions.len()];
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let i0 = tri[0] as usize;
         let i1 = tri[1] as usize;
         let i2 = tri[2] as usize;
@@ -802,7 +843,10 @@ mod tests {
     #[test]
     fn subdivided_hm08_has_over_100k_triangles_and_distinct_sex_proportions() {
         let anat = SubdividedAnatomy::load_embedded();
-        assert!(anat.indices.len() / 3 > 100_000, "Expected >100k smooth triangles");
+        assert!(
+            anat.indices.len() / 3 > 100_000,
+            "Expected >100k smooth triangles"
+        );
 
         let (f_verts, _) = anat.build_single_mesh(0.0, 0.35);
         let (m_verts, _) = anat.build_single_mesh(1.0, 0.35);
@@ -815,7 +859,10 @@ mod tests {
                 .fold(0.0_f32, f32::max)
         };
 
-        assert!(max_y(&m_verts) > max_y(&f_verts), "Male figure stands slightly taller naturally");
+        assert!(
+            max_y(&m_verts) > max_y(&f_verts),
+            "Male figure stands slightly taller naturally"
+        );
         assert!(
             width_band(&m_verts, 0.42, 0.54) > width_band(&f_verts, 0.42, 0.54),
             "Male shoulders should be broader than Female"

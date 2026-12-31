@@ -1,9 +1,12 @@
 [package]
 name = "almost"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "almost — a tactile native 3D study of touch, warmth, and the human form for Omarchy"
 license = "MIT"
+repository = "https://github.com/dhilluthambi3/almost"
+readme = "README.md"
+build = "build.rs"
 
 [dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }

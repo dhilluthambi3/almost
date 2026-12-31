@@ -17,4 +17,5 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$PREFIX/share/applications" 2>/dev/null || true
 fi
 
-echo "Done! Launch 'Almost' from the Omarchy app launcher (Super + Space) or run 'almost'."
+echo "Installed: $("$PREFIX/bin/almost" --version)"
+echo "Launch 'Almost' from the Omarchy app launcher (Super + Space) or run 'almost'."

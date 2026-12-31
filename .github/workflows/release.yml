@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-publish:
+    name: Package & Publish Linux x86_64 Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install native Linux graphics and audio dev headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests & build release binary
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+          ./target/release/almost --version
+
+      - name: Package release archive & SHA-256 checksum
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          STAGE="almost-${TAG}-linux-x86_64"
+          mkdir -p "${STAGE}/bin" "${STAGE}/share/applications" "${STAGE}/share/icons/hicolor/scalable/apps"
+          install -m755 target/release/almost "${STAGE}/bin/almost"
+          install -m644 share/almost.desktop "${STAGE}/share/applications/almost.desktop"
+          install -m644 share/almost.svg "${STAGE}/share/icons/hicolor/scalable/apps/almost.svg"
+          install -m644 LICENSE README.md CHANGELOG.md "${STAGE}/"
+          install -m644 assets/anatomy/LICENSE-CC0.txt "${STAGE}/LICENSE-ANATOMY-CC0.txt"
+          tar -czf "${STAGE}.tar.gz" "${STAGE}"
+          sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            almost-*-linux-x86_64.tar.gz
+            almost-*-linux-x86_64.tar.gz.sha256

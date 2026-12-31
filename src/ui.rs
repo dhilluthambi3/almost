@@ -1,8 +1,8 @@
-use std::fs;
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame,
-    Id, Layout, Margin, RichText, Sense, Stroke, Ui, Vec2,
+    Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Id,
+    Layout, Margin, RichText, Sense, Stroke, Ui, Vec2,
 };
+use std::fs;
 
 use crate::anatomy::{DensityPreset, FigureSex, FormKind, PairMode, RenderMode, SkinTone};
 use crate::contact::TouchGesture;
@@ -15,8 +15,14 @@ pub fn install_typography(ctx: &egui::Context) {
 
     // Clean modern UI sans-serif
     if let Ok(bytes) = fs::read("/usr/share/fonts/noto/NotoSans-Regular.ttf") {
-        fonts.font_data.insert("noto_sans".into(), FontData::from_owned(bytes).into());
-        fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "noto_sans".into());
+        fonts
+            .font_data
+            .insert("noto_sans".into(), FontData::from_owned(bytes).into());
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, "noto_sans".into());
     }
 
     // Editorial italic display serif for "almost" and poetic captions
@@ -24,7 +30,9 @@ pub fn install_typography(ctx: &egui::Context) {
         .or_else(|_| fs::read("/usr/share/fonts/noto/NotoSerif-Italic.ttf"))
         .or_else(|_| fs::read("/usr/share/fonts/noto/NotoSerif-Regular.ttf"));
     if let Ok(bytes) = serif_bytes {
-        fonts.font_data.insert("noto_serif".into(), FontData::from_owned(bytes).into());
+        fonts
+            .font_data
+            .insert("noto_serif".into(), FontData::from_owned(bytes).into());
         fonts
             .families
             .entry(FontFamily::Name(EDITORIAL_FONT.into()))
@@ -40,8 +48,14 @@ pub fn install_typography(ctx: &egui::Context) {
 
     // Refined monospace for quiet telemetry indices
     if let Ok(bytes) = fs::read("/usr/share/fonts/TTF/CaskaydiaMonoNerdFont-Regular.ttf") {
-        fonts.font_data.insert("caskaydia".into(), FontData::from_owned(bytes).into());
-        fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "caskaydia".into());
+        fonts
+            .font_data
+            .insert("caskaydia".into(), FontData::from_owned(bytes).into());
+        fonts
+            .families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .insert(0, "caskaydia".into());
     }
 
     ctx.set_fonts(fonts);
@@ -57,9 +71,11 @@ pub fn apply_luxury_theme(ctx: &egui::Context, palette: &AppPalette) {
     visuals.panel_fill = Color32::from_rgba_unmultiplied(16, 13, 22, 222);
     visuals.window_fill = Color32::from_rgba_unmultiplied(16, 13, 22, 232);
     visuals.window_corner_radius = CornerRadius::same(18);
-    visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 240, 228, 22));
+    visuals.window_stroke =
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 240, 228, 22));
     visuals.override_text_color = Some(text);
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 65);
+    visuals.selection.bg_fill =
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 65);
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
 
     // Sleek minimal sliders & subtle rounded widgets
@@ -73,9 +89,14 @@ pub fn apply_luxury_theme(ctx: &egui::Context, palette: &AppPalette) {
     visuals.widgets.inactive.bg_stroke = Stroke::NONE;
 
     visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 44);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 120));
+    visuals.widgets.hovered.bg_fill =
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 44);
+    visuals.widgets.hovered.weak_bg_fill =
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(
+        1.0_f32,
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 120),
+    );
 
     visuals.widgets.active.corner_radius = CornerRadius::same(10);
     visuals.widgets.active.bg_fill = accent;
@@ -150,13 +171,23 @@ fn editorial_text(text: &str, size: f32, color: Color32) -> RichText {
 fn glass_frame(corner: u8, pad_x: i8, pad_y: i8) -> Frame {
     Frame::new()
         .fill(Color32::from_rgba_unmultiplied(15, 12, 21, 214))
-        .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 240, 228, 22)))
+        .stroke(Stroke::new(
+            1.0_f32,
+            Color32::from_rgba_unmultiplied(255, 240, 228, 22),
+        ))
         .corner_radius(CornerRadius::same(corner))
         .inner_margin(Margin::symmetric(pad_x, pad_y))
 }
 
 /// Custom pill button with warm glow when selected and whisper-quiet typography.
-fn pill_tab(ui: &mut Ui, label: &str, active: bool, accent: Color32, text: Color32, muted: Color32) -> bool {
+fn pill_tab(
+    ui: &mut Ui,
+    label: &str,
+    active: bool,
+    accent: Color32,
+    text: Color32,
+    muted: Color32,
+) -> bool {
     let font = FontId::proportional(12.0);
     let galley = ui.painter().layout_no_wrap(label.to_string(), font, text);
     let desired = Vec2::new(galley.size().x + 18.0, 28.0);
@@ -172,11 +203,20 @@ fn pill_tab(ui: &mut Ui, label: &str, active: bool, accent: Color32, text: Color
             Color32::TRANSPARENT
         };
         let stroke = if active {
-            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 140))
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 140),
+            )
         } else {
             Stroke::NONE
         };
-        ui.painter().rect(rect, CornerRadius::same(14), bg, stroke, egui::StrokeKind::Inside);
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(14),
+            bg,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
 
         let fg = if active {
             text
@@ -197,7 +237,14 @@ fn pill_tab(ui: &mut Ui, label: &str, active: bool, accent: Color32, text: Color
 }
 
 /// Minimal underline tab for the center form switcher (editorial gallery style).
-fn form_tab(ui: &mut Ui, label: &str, active: bool, accent: Color32, text: Color32, muted: Color32) -> bool {
+fn form_tab(
+    ui: &mut Ui,
+    label: &str,
+    active: bool,
+    accent: Color32,
+    text: Color32,
+    muted: Color32,
+) -> bool {
     let font = FontId::proportional(12.0);
     let galley = ui.painter().layout_no_wrap(label.to_string(), font, text);
     let desired = Vec2::new(galley.size().x + 14.0, 28.0);
@@ -236,7 +283,10 @@ fn form_tab(ui: &mut Ui, label: &str, active: bool, accent: Color32, text: Color
 fn subtle_divider(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 16.0), Sense::hover());
     ui.painter().line_segment(
-        [egui::pos2(rect.center().x, rect.top()), egui::pos2(rect.center().x, rect.bottom())],
+        [
+            egui::pos2(rect.center().x, rect.top()),
+            egui::pos2(rect.center().x, rect.bottom()),
+        ],
         Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 240, 228, 24)),
     );
 }
@@ -256,10 +306,13 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                 ui.vertical_centered(|ui| {
                     ui.add_space(ui.available_height() * 0.30);
                     ui.label(
-                        RichText::new("ALMOST  ·  PAUSED")
-                            .size(10.5)
-                            .color(accent)
-                            .family(FontFamily::Monospace),
+                        RichText::new(format!(
+                            "ALMOST  ·  v{}  ·  PAUSED",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .size(10.5)
+                        .color(accent)
+                        .family(FontFamily::Monospace),
                     );
                     ui.add_space(10.0);
                     ui.label(editorial_text("Take a breath", 36.0, text));
@@ -269,17 +322,22 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
 
                     ui.horizontal(|ui| {
                         ui.add_space((ui.available_width() - 252.0).max(0.0) * 0.5);
-                        let resume_btn = egui::Button::new(RichText::new("Resume").size(13.0).color(bg_solid))
-                            .fill(accent)
-                            .corner_radius(CornerRadius::same(18));
+                        let resume_btn =
+                            egui::Button::new(RichText::new("Resume").size(13.0).color(bg_solid))
+                                .fill(accent)
+                                .corner_radius(CornerRadius::same(18));
                         if ui.add_sized([120.0, 36.0], resume_btn).clicked() {
                             act.resume = true;
                         }
                         ui.add_space(10.0);
-                        let quit_btn = egui::Button::new(RichText::new("Quit").size(13.0).color(text))
-                            .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 14))
-                            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 240, 228, 28)))
-                            .corner_radius(CornerRadius::same(18));
+                        let quit_btn =
+                            egui::Button::new(RichText::new("Quit").size(13.0).color(text))
+                                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 14))
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    Color32::from_rgba_unmultiplied(255, 240, 228, 28),
+                                ))
+                                .corner_radius(CornerRadius::same(18));
                         if ui.add_sized([120.0, 36.0], quit_btn).clicked() {
                             act.quit = true;
                         }
@@ -297,7 +355,11 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(editorial_text("almost", 24.0, Color32::from_rgba_unmultiplied(text.r(), text.g(), text.b(), 225)));
+                    ui.label(editorial_text(
+                        "almost",
+                        24.0,
+                        Color32::from_rgba_unmultiplied(text.r(), text.g(), text.b(), 225),
+                    ));
                     let fig_tag = if snap.form == FormKind::AlmostTwo {
                         snap.pair_mode.label()
                     } else if snap.sex_morph < 0.35 {
@@ -316,7 +378,12 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                     ui.label(
                         RichText::new(sub)
                             .size(9.5)
-                            .color(Color32::from_rgba_unmultiplied(muted.r(), muted.g(), muted.b(), 185))
+                            .color(Color32::from_rgba_unmultiplied(
+                                muted.r(),
+                                muted.g(),
+                                muted.b(),
+                                185,
+                            ))
                             .family(FontFamily::Monospace),
                     );
                 });
@@ -332,7 +399,14 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
                         for mode in [RenderMode::Skin, RenderMode::Veil, RenderMode::Particles] {
-                            if pill_tab(ui, mode.label(), snap.render_mode == mode, accent, text, muted) {
+                            if pill_tab(
+                                ui,
+                                mode.label(),
+                                snap.render_mode == mode,
+                                accent,
+                                text,
+                                muted,
+                            ) {
                                 act.set_render_mode = Some(mode);
                             }
                         }
@@ -395,14 +469,26 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
 
                         // Female / Male toggle (or F+M / F+F / M+M in Almost)
                         if snap.form == FormKind::AlmostTwo {
-                            for pm in [PairMode::FemaleMale, PairMode::FemaleFemale, PairMode::MaleMale] {
-                                if pill_tab(ui, pm.label(), snap.pair_mode == pm, accent, text, muted) {
+                            for pm in [
+                                PairMode::FemaleMale,
+                                PairMode::FemaleFemale,
+                                PairMode::MaleMale,
+                            ] {
+                                if pill_tab(
+                                    ui,
+                                    pm.label(),
+                                    snap.pair_mode == pm,
+                                    accent,
+                                    text,
+                                    muted,
+                                ) {
                                     act.set_pair_mode = Some(pm);
                                 }
                             }
                         } else {
                             let is_fem = snap.sex_morph < 0.5;
-                            if pill_tab(ui, FigureSex::Female.label(), is_fem, accent, text, muted) {
+                            if pill_tab(ui, FigureSex::Female.label(), is_fem, accent, text, muted)
+                            {
                                 act.set_sex_morph = Some(0.0);
                             }
                             if pill_tab(ui, FigureSex::Male.label(), !is_fem, accent, text, muted) {
@@ -473,7 +559,10 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Form").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Slider::new(&mut morph, 0.0..=1.0).show_value(false)).changed() {
+                                if ui
+                                    .add(egui::Slider::new(&mut morph, 0.0..=1.0).show_value(false))
+                                    .changed()
+                                {
                                     act.set_sex_morph = Some(morph);
                                 }
                             });
@@ -489,7 +578,12 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Sculpt").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Slider::new(&mut sculpt, 0.0..=1.0).show_value(false)).changed() {
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut sculpt, 0.0..=1.0).show_value(false),
+                                    )
+                                    .changed()
+                                {
                                     act.set_sculpt_tone = Some(sculpt);
                                 }
                             });
@@ -499,7 +593,12 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Skin pores").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Slider::new(&mut detail, 0.0..=1.0).show_value(false)).changed() {
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut detail, 0.0..=1.0).show_value(false),
+                                    )
+                                    .changed()
+                                {
                                     act.set_skin_texture_detail = Some(detail);
                                 }
                             });
@@ -513,12 +612,21 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                                     let (_, _, rgb) = tone.colors();
                                     let swatch = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
                                     let selected = snap.skin_tone == tone;
-                                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                                    let (rect, resp) =
+                                        ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                                     ui.painter().circle_filled(rect.center(), 8.5, swatch);
                                     if selected {
-                                        ui.painter().circle_stroke(rect.center(), 10.5, Stroke::new(1.6_f32, accent));
+                                        ui.painter().circle_stroke(
+                                            rect.center(),
+                                            10.5,
+                                            Stroke::new(1.6_f32, accent),
+                                        );
                                     } else if resp.hovered() {
-                                        ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(1.0_f32, text));
+                                        ui.painter().circle_stroke(
+                                            rect.center(),
+                                            10.0,
+                                            Stroke::new(1.0_f32, text),
+                                        );
                                     }
                                     if resp.on_hover_text(tone.label()).clicked() {
                                         act.set_skin_tone = Some(tone);
@@ -533,7 +641,14 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                             for pm in PaletteMode::ALL {
-                                if pill_tab(ui, pm.label(), snap.palette_mode == pm, accent, text, muted) {
+                                if pill_tab(
+                                    ui,
+                                    pm.label(),
+                                    snap.palette_mode == pm,
+                                    accent,
+                                    text,
+                                    muted,
+                                ) {
                                     act.set_palette_mode = Some(pm);
                                 }
                             }
@@ -542,8 +657,19 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Particles").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                for d in [DensityPreset::Marble, DensityPreset::Velvet, DensityPreset::Whisper] {
-                                    if pill_tab(ui, d.label(), snap.density == d, accent, text, muted) {
+                                for d in [
+                                    DensityPreset::Marble,
+                                    DensityPreset::Velvet,
+                                    DensityPreset::Whisper,
+                                ] {
+                                    if pill_tab(
+                                        ui,
+                                        d.label(),
+                                        snap.density == d,
+                                        accent,
+                                        text,
+                                        muted,
+                                    ) {
                                         act.set_density = Some(d);
                                     }
                                 }
@@ -557,7 +683,13 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Reach").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Slider::new(&mut reach, 0.14..=0.75).show_value(false)).changed() {
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut reach, 0.14..=0.75)
+                                            .show_value(false),
+                                    )
+                                    .changed()
+                                {
                                     act.set_reach = Some(reach);
                                 }
                             });
@@ -567,7 +699,13 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Weight").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Slider::new(&mut weight, 0.16..=1.0).show_value(false)).changed() {
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut weight, 0.16..=1.0)
+                                            .show_value(false),
+                                    )
+                                    .changed()
+                                {
                                     act.set_weight = Some(weight);
                                 }
                             });
@@ -576,10 +714,13 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                         // Quiet live warmth & pulse indicator
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new(format!("{}  ·  {:.0} bpm", snap.phase_label, snap.heart_bpm))
-                                    .size(10.5)
-                                    .color(accent)
-                                    .family(FontFamily::Monospace),
+                                RichText::new(format!(
+                                    "{}  ·  {:.0} bpm",
+                                    snap.phase_label, snap.heart_bpm
+                                ))
+                                .size(10.5)
+                                .color(accent)
+                                .family(FontFamily::Monospace),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
@@ -594,24 +735,31 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
 
                         // --- Sound ---
                         section_heading(ui, "SOUND", accent);
-                        let (mut mv, mut fv, mut rv) = (snap.master_vol, snap.friction_vol, snap.room_vol);
+                        let (mut mv, mut fv, mut rv) =
+                            (snap.master_vol, snap.friction_vol, snap.room_vol);
                         let mut vol_dirty = false;
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Master").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                vol_dirty |= ui.add(egui::Slider::new(&mut mv, 0.0..=1.0).show_value(false)).changed();
+                                vol_dirty |= ui
+                                    .add(egui::Slider::new(&mut mv, 0.0..=1.0).show_value(false))
+                                    .changed();
                             });
                         });
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Friction").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                vol_dirty |= ui.add(egui::Slider::new(&mut fv, 0.0..=1.0).show_value(false)).changed();
+                                vol_dirty |= ui
+                                    .add(egui::Slider::new(&mut fv, 0.0..=1.0).show_value(false))
+                                    .changed();
                             });
                         });
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Room & Breath").size(12.0).color(muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                vol_dirty |= ui.add(egui::Slider::new(&mut rv, 0.0..=1.0).show_value(false)).changed();
+                                vol_dirty |= ui
+                                    .add(egui::Slider::new(&mut rv, 0.0..=1.0).show_value(false))
+                                    .changed();
                             });
                         });
                         if vol_dirty {
@@ -620,7 +768,13 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
 
                         ui.add_space(2.0);
                         let mut rm = snap.reduced_motion;
-                        if ui.checkbox(&mut rm, RichText::new("Reduced motion").size(12.0).color(muted)).changed() {
+                        if ui
+                            .checkbox(
+                                &mut rm,
+                                RichText::new("Reduced motion").size(12.0).color(muted),
+                            )
+                            .changed()
+                        {
                             act.set_reduced_motion = Some(rm);
                         }
 
@@ -630,10 +784,14 @@ pub fn draw_gallery_ui(ctx: &egui::Context, snap: &UiSnapshot, palette: &AppPale
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
-                                    RichText::new("M mode · G sex · H hide")
-                                        .size(9.5)
-                                        .color(muted)
-                                        .family(FontFamily::Monospace),
+                                    RichText::new(format!(
+                                        "v{} ({})",
+                                        env!("CARGO_PKG_VERSION"),
+                                        env!("ALMOST_GIT_HASH")
+                                    ))
+                                    .size(9.5)
+                                    .color(muted)
+                                    .family(FontFamily::Monospace),
                                 );
                             });
                         });
@@ -655,7 +813,12 @@ fn section_heading(ui: &mut Ui, title: &str, accent: Color32) {
     ui.label(
         RichText::new(title)
             .size(9.5)
-            .color(Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 200))
+            .color(Color32::from_rgba_unmultiplied(
+                accent.r(),
+                accent.g(),
+                accent.b(),
+                200,
+            ))
             .family(FontFamily::Monospace),
     );
 }
@@ -670,6 +833,7 @@ fn draw_thin_meter(ui: &mut Ui, value: f32, accent: Color32) {
     let fill_w = (rect.width() * value.clamp(0.0, 1.0)).max(0.0);
     if fill_w > 0.5 {
         let fill_rect = egui::Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
-        ui.painter().rect_filled(fill_rect, CornerRadius::same(2), accent);
+        ui.painter()
+            .rect_filled(fill_rect, CornerRadius::same(2), accent);
     }
 }

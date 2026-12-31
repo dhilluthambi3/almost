@@ -128,10 +128,18 @@ impl ContactState {
         let safe_dt = dt.max(1e-4);
 
         // 1. Living breathing rhythm (~12.5 breaths/min = 0.21 Hz)
-        let breath_rate = if reduced_motion { 0.0 } else { 0.21 * std::f32::consts::TAU };
+        let breath_rate = if reduced_motion {
+            0.0
+        } else {
+            0.21 * std::f32::consts::TAU
+        };
         self.breath_phase = (self.breath_phase + safe_dt * breath_rate) % std::f32::consts::TAU;
         let raw_b = (self.breath_phase - std::f32::consts::FRAC_PI_2).sin() * 0.5 + 0.5;
-        self.breath_level = if reduced_motion { 0.5 } else { raw_b.powf(1.28) };
+        self.breath_level = if reduced_motion {
+            0.5
+        } else {
+            raw_b.powf(1.28)
+        };
 
         // 2. Heartbeat rhythm (62 bpm at rest, warming gently up to ~74 bpm with unhurried intimacy)
         let target_bpm = 62.0 + self.warmth_energy * 12.0;
@@ -140,7 +148,11 @@ impl ContactState {
         // Double lub-dub cardiac envelope
         let lub = (-((self.heart_phase - 0.12) / 0.045).powi(2)).exp();
         let dub = (-((self.heart_phase - 0.28) / 0.055).powi(2)).exp() * 0.58;
-        self.heart_pulse = if reduced_motion { 0.0 } else { (lub + dub).min(1.0) };
+        self.heart_pulse = if reduced_motion {
+            0.0
+        } else {
+            (lub + dub).min(1.0)
+        };
 
         // 3. Clear fresh-input latch only when the user actually releases input
         if !touching {
@@ -191,7 +203,11 @@ impl ContactState {
 
         let speed = self.velocity.length();
         // Strict deadzone: a still hand produces zero sliding slip (Page 7 & 9)
-        self.relative_slip = if speed < 0.014 { 0.0 } else { (speed - 0.014).min(3.0) };
+        self.relative_slip = if speed < 0.014 {
+            0.0
+        } else {
+            (speed - 0.014).min(3.0)
+        };
 
         if self.relative_slip == 0.0 {
             self.linger_duration += safe_dt;
@@ -206,8 +222,9 @@ impl ContactState {
             self.linger_duration = (self.linger_duration - safe_dt * 0.8).max(0.0);
             // Slow unhurried caresses warm deeply; frantic harsh shaking cools slightly
             let tenderness = (1.0 - ((self.relative_slip - 0.55).max(0.0) / 1.8)).clamp(0.0, 1.0);
-            self.warmth_energy =
-                (self.warmth_energy + safe_dt * (0.28 * tenderness - 0.14 * (1.0 - tenderness))).clamp(0.0, 1.0);
+            self.warmth_energy = (self.warmth_energy
+                + safe_dt * (0.28 * tenderness - 0.14 * (1.0 - tenderness)))
+                .clamp(0.0, 1.0);
             self.phase = ContactPhase::Slide;
         }
     }

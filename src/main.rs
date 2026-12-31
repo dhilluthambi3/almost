@@ -21,9 +21,7 @@ use winit::platform::wayland::WindowAttributesExtWayland;
 #[cfg(target_os = "linux")]
 use winit::platform::x11::WindowAttributesExtX11;
 
-use crate::anatomy::{
-    DensityPreset, FormKind, PairMode, RenderMode, SkinTone, SubdividedAnatomy,
-};
+use crate::anatomy::{DensityPreset, FormKind, PairMode, RenderMode, SkinTone, SubdividedAnatomy};
 use crate::audio::NativeAudio;
 use crate::contact::{ContactState, TouchGesture};
 use crate::gpu::{render_offscreen_png, GpuContext, RenderUniforms, SimUniforms, SkinUniforms};
@@ -174,9 +172,12 @@ impl AlmostApp {
     }
 
     fn rebuild_geometry(&mut self, reset_camera: bool, animate_particles: bool) {
-        let (skin_verts, skin_indices) =
-            self.anatomy
-                .build_scene_mesh(self.form, self.sex_morph, self.sculpt_tone, self.pair_mode);
+        let (skin_verts, skin_indices) = self.anatomy.build_scene_mesh(
+            self.form,
+            self.sex_morph,
+            self.sculpt_tone,
+            self.pair_mode,
+        );
         let targets = self.anatomy.sample_particles(
             self.form,
             self.sex_morph,
@@ -187,8 +188,10 @@ impl AlmostApp {
         );
 
         if let Some(gpu) = &mut self.gpu {
-            gpu.pipelines.upload_skin_mesh(&gpu.device, &gpu.queue, &skin_verts, &skin_indices);
-            gpu.pipelines.upload_targets(&gpu.device, &gpu.queue, &targets);
+            gpu.pipelines
+                .upload_skin_mesh(&gpu.device, &gpu.queue, &skin_verts, &skin_indices);
+            gpu.pipelines
+                .upload_targets(&gpu.device, &gpu.queue, &targets);
         }
 
         if animate_particles && !self.reduced_motion {
@@ -285,16 +288,32 @@ impl AlmostApp {
         let sy = self.cam_yaw.sin();
         let cy = self.cam_yaw.cos();
         let cam_pos = self.cam_target
-            + Vec3::new(sy * cp * self.cam_dist, sp * self.cam_dist, cy * cp * self.cam_dist);
+            + Vec3::new(
+                sy * cp * self.cam_dist,
+                sp * self.cam_dist,
+                cy * cp * self.cam_dist,
+            );
         let fwd = (self.cam_target - cam_pos).normalize();
         let right = fwd.cross(Vec3::Y).normalize();
         let up = right.cross(fwd).normalize();
         let view = Mat4::look_at_rh(cam_pos, self.cam_target, Vec3::Y);
-        let proj = Mat4::perspective_rh(38.0_f32.to_radians(), (width / height.max(1.0)).max(0.2), 0.03, 30.0);
+        let proj = Mat4::perspective_rh(
+            38.0_f32.to_radians(),
+            (width / height.max(1.0)).max(0.2),
+            0.03,
+            30.0,
+        );
         (cam_pos, fwd, right, up, view, proj)
     }
 
-    fn pointer_to_world(&self, width: f32, height: f32, cam_pos: Vec3, view: Mat4, proj: Mat4) -> Vec3 {
+    fn pointer_to_world(
+        &self,
+        width: f32,
+        height: f32,
+        cam_pos: Vec3,
+        view: Mat4,
+        proj: Mat4,
+    ) -> Vec3 {
         let ndc_x = (self.cursor_px.x / width.max(1.0)) * 2.0 - 1.0;
         let ndc_y = 1.0 - (self.cursor_px.y / height.max(1.0)) * 2.0;
         let inv_vp = (proj * view).inverse();
@@ -324,10 +343,22 @@ impl AlmostApp {
         let Some(window) = self.window.clone() else {
             return;
         };
-        let width = self.gpu.as_ref().map(|g| g.config.width as f32).unwrap_or(1280.0);
-        let height = self.gpu.as_ref().map(|g| g.config.height as f32).unwrap_or(820.0);
+        let width = self
+            .gpu
+            .as_ref()
+            .map(|g| g.config.width as f32)
+            .unwrap_or(1280.0);
+        let height = self
+            .gpu
+            .as_ref()
+            .map(|g| g.config.height as f32)
+            .unwrap_or(820.0);
 
-        let cam_alpha = if self.reduced_motion { 1.0 } else { 1.0 - (-8.5 * dt).exp() };
+        let cam_alpha = if self.reduced_motion {
+            1.0
+        } else {
+            1.0 - (-8.5 * dt).exp()
+        };
         self.cam_target = self.cam_target.lerp(self.cam_desired_target, cam_alpha);
         self.cam_yaw += (self.cam_desired_yaw - self.cam_yaw) * cam_alpha;
         self.cam_pitch += (self.cam_desired_pitch - self.cam_pitch) * cam_alpha;
@@ -340,13 +371,21 @@ impl AlmostApp {
             self.morph_t = (self.morph_t + dt * speed).min(1.0);
         }
 
-        let touching = !self.paused && self.lmb_down && !self.pointer_over_ui && self.gesture != TouchGesture::Turn;
+        let touching = !self.paused
+            && self.lmb_down
+            && !self.pointer_over_ui
+            && self.gesture != TouchGesture::Turn;
         let world_touch = self.pointer_to_world(width, height, cam_pos, view_mat, proj_mat);
-        self.contact.step(dt, touching, self.weight, world_touch, self.reduced_motion);
+        self.contact
+            .step(dt, touching, self.weight, world_touch, self.reduced_motion);
 
         let pan = ((self.cursor_px.x / width.max(1.0)) * 2.0 - 1.0) * 0.7;
         self.audio.update(
-            if self.paused { 0.0 } else { self.contact.relative_slip },
+            if self.paused {
+                0.0
+            } else {
+                self.contact.relative_slip
+            },
             self.contact.pressure,
             self.contact.warmth_energy,
             self.contact.breath_phase,
@@ -474,7 +513,8 @@ impl AlmostApp {
             self.cam_desired_dist = dist;
         }
 
-        let clipped_primitives = egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
+        let clipped_primitives =
+            egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
 
         let Some(gpu) = &mut self.gpu else {
             return;
@@ -487,10 +527,14 @@ impl AlmostApp {
             }
             Err(_) => return,
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("almost_frame"),
-        });
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("almost_frame"),
+            });
 
         let is_cloud = self.form == FormKind::Cloud;
         let run_particles = is_cloud || self.render_mode != RenderMode::Skin;
@@ -509,7 +553,12 @@ impl AlmostApp {
                     self.contact.velocity.z,
                     self.contact.pressure,
                 ],
-                view_dir: [fwd.x, fwd.y, fwd.z, self.reach * (self.cam_dist / 2.2).clamp(0.28, 1.3)],
+                view_dir: [
+                    fwd.x,
+                    fwd.y,
+                    fwd.z,
+                    self.reach * (self.cam_dist / 2.2).clamp(0.28, 1.3),
+                ],
                 params0: [dt, elapsed, self.morph_t, self.contact.breath_level],
                 params1: [
                     self.contact.heart_pulse,
@@ -525,12 +574,17 @@ impl AlmostApp {
                 ],
             };
             self.pending_morph_snapshot = false;
-            gpu.pipelines.dispatch_compute(&mut encoder, &gpu.queue, &sim_u);
+            gpu.pipelines
+                .dispatch_compute(&mut encoder, &gpu.queue, &sim_u);
         }
 
         if !self.paused {
             let (albedo, sss, _) = self.skin_tone.colors();
-            let veil_dim = if self.render_mode == RenderMode::Veil { 0.72 } else { 1.0 };
+            let veil_dim = if self.render_mode == RenderMode::Veil {
+                0.72
+            } else {
+                1.0
+            };
             let skin_u = SkinUniforms {
                 view_proj: (proj_mat * view_mat).to_cols_array_2d(),
                 cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z, elapsed],
@@ -568,9 +622,19 @@ impl AlmostApp {
                 ],
             };
 
-            let density_scale = (200_000.0 / gpu.pipelines.particle_count as f32).sqrt().clamp(0.70, 1.25);
-            let p_size = if self.render_mode == RenderMode::Veil { 0.0022 } else { 0.0028 };
-            let p_alpha = if self.render_mode == RenderMode::Veil { 0.20 } else { 0.34 };
+            let density_scale = (200_000.0 / gpu.pipelines.particle_count as f32)
+                .sqrt()
+                .clamp(0.70, 1.25);
+            let p_size = if self.render_mode == RenderMode::Veil {
+                0.0022
+            } else {
+                0.0028
+            };
+            let p_alpha = if self.render_mode == RenderMode::Veil {
+                0.20
+            } else {
+                0.34
+            };
             let render_u = RenderUniforms {
                 view_proj: (proj_mat * view_mat).to_cols_array_2d(),
                 cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z, width / height.max(1.0)],
@@ -609,7 +673,8 @@ impl AlmostApp {
             pixels_per_point: full_output.pixels_per_point,
         };
         for (id, delta) in &full_output.textures_delta.set {
-            gpu.egui_renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
+            gpu.egui_renderer
+                .update_texture(&gpu.device, &gpu.queue, *id, delta);
         }
         gpu.egui_renderer.update_buffers(
             &gpu.device,
@@ -676,9 +741,12 @@ impl ApplicationHandler for AlmostApp {
         }
 
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
-        let (skin_verts, skin_indices) =
-            self.anatomy
-                .build_scene_mesh(self.form, self.sex_morph, self.sculpt_tone, self.pair_mode);
+        let (skin_verts, skin_indices) = self.anatomy.build_scene_mesh(
+            self.form,
+            self.sex_morph,
+            self.sculpt_tone,
+            self.pair_mode,
+        );
         let initial_targets = self.anatomy.sample_particles(
             self.form,
             self.sex_morph,
@@ -688,7 +756,12 @@ impl ApplicationHandler for AlmostApp {
             self.density.count(),
         );
 
-        let gpu = GpuContext::new(Arc::clone(&window), &initial_targets, &skin_verts, &skin_indices);
+        let gpu = GpuContext::new(
+            Arc::clone(&window),
+            &initial_targets,
+            &skin_verts,
+            &skin_indices,
+        );
         let egui_state = egui_winit::State::new(
             self.egui_ctx.clone(),
             egui::ViewportId::ROOT,
@@ -711,7 +784,12 @@ impl ApplicationHandler for AlmostApp {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let (Some(window), Some(state)) = (&self.window, &mut self.egui_state) {
             let resp = state.on_window_event(window, &event);
-            if resp.consumed && !matches!(event, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested) {
+            if resp.consumed
+                && !matches!(
+                    event,
+                    WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested
+                )
+            {
                 return;
             }
         }
@@ -737,10 +815,13 @@ impl ApplicationHandler for AlmostApp {
                 self.cursor_px = next;
 
                 let orbit_active = self.rmb_down
-                    || (self.lmb_down && !self.pointer_over_ui && self.gesture == TouchGesture::Turn);
+                    || (self.lmb_down
+                        && !self.pointer_over_ui
+                        && self.gesture == TouchGesture::Turn);
                 if orbit_active && !self.paused {
                     self.cam_desired_yaw -= delta.x * 0.0052;
-                    self.cam_desired_pitch = (self.cam_desired_pitch + delta.y * 0.0044).clamp(-1.15, 1.15);
+                    self.cam_desired_pitch =
+                        (self.cam_desired_pitch + delta.y * 0.0044).clamp(-1.15, 1.15);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -773,7 +854,8 @@ impl ApplicationHandler for AlmostApp {
                     self.weight = (self.weight + scroll_y * 0.07).clamp(0.16, 1.0);
                 } else {
                     let zoom_step = (self.cam_desired_dist * 0.11).clamp(0.03, 0.22);
-                    self.cam_desired_dist = (self.cam_desired_dist - scroll_y * zoom_step).clamp(0.16, 4.2);
+                    self.cam_desired_dist =
+                        (self.cam_desired_dist - scroll_y * zoom_step).clamp(0.16, 4.2);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -853,7 +935,10 @@ impl ApplicationHandler for AlmostApp {
 fn try_run_cli_preview() -> Option<Result<(), String>> {
     let args: Vec<String> = std::env::args().collect();
     let idx = args.iter().position(|a| a == "--render-preview")?;
-    let out_path = args.get(idx + 1).cloned().unwrap_or_else(|| "preview.png".to_string());
+    let out_path = args
+        .get(idx + 1)
+        .cloned()
+        .unwrap_or_else(|| "preview.png".to_string());
 
     let mut sex_morph = 0.0_f32;
     let mut form = FormKind::Body;
@@ -961,7 +1046,44 @@ fn try_run_cli_preview() -> Option<Result<(), String>> {
     ))
 }
 
+fn print_version() {
+    println!(
+        "almost {} ({} built {})",
+        env!("CARGO_PKG_VERSION"),
+        env!("ALMOST_GIT_HASH"),
+        env!("ALMOST_BUILD_DATE")
+    );
+}
+
+fn print_help() {
+    print_version();
+    println!(
+        "\nUsage: almost [OPTIONS]\n\n\
+         Options:\n\
+         \x20 -V, --version                  Print version and build metadata\n\
+         \x20 -h, --help                     Print help information\n\
+         \x20 --render-preview <OUT.PNG>     Render an offscreen Vulkan preview PNG\n\
+         \x20   --mode <skin|veil|particles>   Rendering mode (default: veil)\n\
+         \x20   --sex <female|male>            Figure anatomy (default: female)\n\
+         \x20   --pair <fm|ff|mm>              Pair mode for --form almost (default: fm)\n\
+         \x20   --form <body|face|lips|torso|back|hips|hand|almost|cloud>\n\
+         \x20   --tone <ivory|olive|bronze|umber>\n\
+         \x20   --density <20000..360000>      GPU particle count (default: 200000)\n\
+         \x20   --yaw <RADIANS>                Override camera yaw angle"
+    );
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "-V" || a == "--version") {
+        print_version();
+        return;
+    }
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print_help();
+        return;
+    }
+
     if let Some(res) = try_run_cli_preview() {
         match res {
             Ok(()) => return,

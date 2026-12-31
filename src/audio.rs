@@ -1,6 +1,6 @@
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 #[inline]
 fn f32_to_bits(v: f32) -> u32 {
@@ -53,7 +53,10 @@ impl NativeAudio {
     pub fn try_start() -> Self {
         let shared = Arc::new(AudioShared::new());
         let stream = Self::spawn_stream(Arc::clone(&shared));
-        Self { shared, _stream: stream }
+        Self {
+            shared,
+            _stream: stream,
+        }
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -64,17 +67,31 @@ impl NativeAudio {
     }
 
     pub fn set_volumes(&self, master: f32, friction: f32, room: f32) {
-        self.shared.master_vol.store(f32_to_bits(master.clamp(0.0, 1.0)), Ordering::Relaxed);
-        self.shared.friction_vol.store(f32_to_bits(friction.clamp(0.0, 1.0)), Ordering::Relaxed);
-        self.shared.room_vol.store(f32_to_bits(room.clamp(0.0, 1.0)), Ordering::Relaxed);
+        self.shared
+            .master_vol
+            .store(f32_to_bits(master.clamp(0.0, 1.0)), Ordering::Relaxed);
+        self.shared
+            .friction_vol
+            .store(f32_to_bits(friction.clamp(0.0, 1.0)), Ordering::Relaxed);
+        self.shared
+            .room_vol
+            .store(f32_to_bits(room.clamp(0.0, 1.0)), Ordering::Relaxed);
     }
 
     pub fn update(&self, slip: f32, pressure: f32, warmth: f32, breath_phase: f32, pan: f32) {
         self.shared.slip.store(f32_to_bits(slip), Ordering::Relaxed);
-        self.shared.pressure.store(f32_to_bits(pressure), Ordering::Relaxed);
-        self.shared.warmth.store(f32_to_bits(warmth), Ordering::Relaxed);
-        self.shared.breath_phase.store(f32_to_bits(breath_phase), Ordering::Relaxed);
-        self.shared.pan.store(f32_to_bits(pan.clamp(-0.85, 0.85)), Ordering::Relaxed);
+        self.shared
+            .pressure
+            .store(f32_to_bits(pressure), Ordering::Relaxed);
+        self.shared
+            .warmth
+            .store(f32_to_bits(warmth), Ordering::Relaxed);
+        self.shared
+            .breath_phase
+            .store(f32_to_bits(breath_phase), Ordering::Relaxed);
+        self.shared
+            .pan
+            .store(f32_to_bits(pan.clamp(-0.85, 0.85)), Ordering::Relaxed);
     }
 
     fn spawn_stream(shared: Arc<AudioShared>) -> Option<cpal::Stream> {
@@ -113,8 +130,13 @@ impl NativeAudio {
                     let breath_phase = bits_to_f32(shared.breath_phase.load(Ordering::Relaxed));
                     let pan = bits_to_f32(shared.pan.load(Ordering::Relaxed));
 
-                    let norm_slip = if slip <= 0.004 { 0.0 } else { (slip / 0.85).min(1.0) };
-                    let target_fric = norm_slip.powf(0.82) * (0.45 + pressure * 0.55) * fric_vol * 0.24;
+                    let norm_slip = if slip <= 0.004 {
+                        0.0
+                    } else {
+                        (slip / 0.85).min(1.0)
+                    };
+                    let target_fric =
+                        norm_slip.powf(0.82) * (0.45 + pressure * 0.55) * fric_vol * 0.24;
 
                     let exhale = (breath_phase - 0.5).sin().max(0.0).powf(2.4);
                     let breath_amp = exhale * room_vol * 0.032;
@@ -156,8 +178,10 @@ impl NativeAudio {
                             + (osc2_phase * std::f32::consts::TAU).sin() * 0.35)
                             * warm_pad_amp;
 
-                        let left = (room_sig * 0.92 + breath_sig * 0.7 + pad + fric_sig * pan_l) * smooth_master;
-                        let right = (room_sig * 0.75 + breath_sig * 1.0 + pad + fric_sig * pan_r) * smooth_master;
+                        let left = (room_sig * 0.92 + breath_sig * 0.7 + pad + fric_sig * pan_l)
+                            * smooth_master;
+                        let right = (room_sig * 0.75 + breath_sig * 1.0 + pad + fric_sig * pan_r)
+                            * smooth_master;
 
                         if channels >= 2 {
                             frame[0] = left.clamp(-0.95, 0.95);

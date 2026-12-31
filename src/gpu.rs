@@ -1,6 +1,6 @@
-use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
@@ -228,7 +228,11 @@ impl ScenePipelines {
             depth_write_enabled: false,
             depth_compare: wgpu::CompareFunction::LessEqual,
             stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState { constant: -2, slope_scale: -1.0, clamp: 0.0 },
+            bias: wgpu::DepthBiasState {
+                constant: -2,
+                slope_scale: -1.0,
+                clamp: 0.0,
+            },
         }));
 
         // Realistic Subdivided Skin Pipeline
@@ -260,9 +264,21 @@ impl ScenePipelines {
                     array_stride: std::mem::size_of::<SkinVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[
-                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
-                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
-                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+                        wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: 0,
+                            shader_location: 0,
+                        },
+                        wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: 16,
+                            shader_location: 1,
+                        },
+                        wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: 32,
+                            shader_location: 2,
+                        },
                     ],
                 }],
                 compilation_options: Default::default(),
@@ -400,28 +416,54 @@ impl ScenePipelines {
             label: Some("compute_bg"),
             layout: compute_bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: sim_uniform_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: target_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: sim_buf.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: sim_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: target_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: sim_buf.as_entire_binding(),
+                },
             ],
         });
         let render_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("render_bg"),
             layout: render_bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: render_uniform_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: target_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: sim_buf.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: render_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: target_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: sim_buf.as_entire_binding(),
+                },
             ],
         });
 
         (target_buf, sim_buf, compute_bg, render_bg)
     }
 
-    pub fn upload_skin_mesh(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, verts: &[SkinVertex], indices: &[u32]) {
+    pub fn upload_skin_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        verts: &[SkinVertex],
+        indices: &[u32],
+    ) {
         let vb_bytes = bytemuck::cast_slice(verts);
         let ib_bytes = bytemuck::cast_slice(indices);
-        if vb_bytes.len() as u64 == self.skin_vb.size() && ib_bytes.len() as u64 == self.skin_ib.size() {
+        if vb_bytes.len() as u64 == self.skin_vb.size()
+            && ib_bytes.len() as u64 == self.skin_ib.size()
+        {
             queue.write_buffer(&self.skin_vb, 0, vb_bytes);
             queue.write_buffer(&self.skin_ib, 0, ib_bytes);
         } else {
@@ -439,7 +481,12 @@ impl ScenePipelines {
         self.skin_index_count = indices.len() as u32;
     }
 
-    pub fn upload_targets(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, targets: &[TargetParticle]) {
+    pub fn upload_targets(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        targets: &[TargetParticle],
+    ) {
         if targets.len() == self.particle_count {
             queue.write_buffer(&self.target_buf, 0, bytemuck::cast_slice(targets));
         } else {
@@ -459,7 +506,12 @@ impl ScenePipelines {
         }
     }
 
-    pub fn dispatch_compute(&self, encoder: &mut wgpu::CommandEncoder, queue: &wgpu::Queue, uniforms: &SimUniforms) {
+    pub fn dispatch_compute(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        uniforms: &SimUniforms,
+    ) {
         queue.write_buffer(&self.sim_uniform_buf, 0, bytemuck::bytes_of(uniforms));
         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("particle_sim_pass"),
@@ -470,6 +522,7 @@ impl ScenePipelines {
         cpass.dispatch_workgroups((self.particle_count as u32).div_ceil(256), 1, 1);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_scene(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -601,7 +654,9 @@ impl GpuContext {
             backends: wgpu::Backends::VULKAN,
             ..Default::default()
         });
-        let surface = instance.create_surface(window).expect("create Vulkan wgpu surface");
+        let surface = instance
+            .create_surface(window)
+            .expect("create Vulkan wgpu surface");
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
@@ -641,7 +696,13 @@ impl GpuContext {
         surface.configure(&device, &config);
 
         let depth_view = create_depth_texture(&device, config.width, config.height);
-        let pipelines = ScenePipelines::new(&device, format, initial_targets, initial_skin_verts, initial_skin_indices);
+        let pipelines = ScenePipelines::new(
+            &device,
+            format,
+            initial_targets,
+            initial_skin_verts,
+            initial_skin_indices,
+        );
         let egui_renderer = egui_wgpu::Renderer::new(&device, format, None, 1, false);
 
         Self {
@@ -667,6 +728,7 @@ impl GpuContext {
 }
 
 /// Offscreen headless Vulkan PNG renderer supporting Skin, Veil, and Particles modes.
+#[allow(clippy::too_many_arguments)]
 pub fn render_offscreen_png(
     mode: RenderMode,
     targets: &[TargetParticle],
@@ -710,7 +772,11 @@ pub fn render_offscreen_png(
 
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen_tex"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -727,7 +793,12 @@ pub fn render_offscreen_png(
     let cy = yaw.cos();
     let cam_pos = cam_target + Vec3::new(sy * cp * dist, sp * dist, cy * cp * dist);
     let view_mat = Mat4::look_at_rh(cam_pos, cam_target, Vec3::Y);
-    let proj_mat = Mat4::perspective_rh(38.0_f32.to_radians(), width as f32 / height as f32, 0.03, 30.0);
+    let proj_mat = Mat4::perspective_rh(
+        38.0_f32.to_radians(),
+        width as f32 / height as f32,
+        0.03,
+        30.0,
+    );
     let fwd = (cam_target - cam_pos).normalize();
     let right = fwd.cross(Vec3::Y).normalize();
     let up = right.cross(fwd).normalize();
@@ -739,8 +810,18 @@ pub fn render_offscreen_png(
         cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z, 0.0],
         albedo: [albedo[0], albedo[1], albedo[2], 0.5],
         sss_color: [sss[0], sss[1], sss[2], 0.25],
-        rim_cool: [palette.rim_cool[0], palette.rim_cool[1], palette.rim_cool[2], veil_dim],
-        warm_light: [palette.warm_ember[0], palette.warm_ember[1], palette.warm_ember[2], 0.25],
+        rim_cool: [
+            palette.rim_cool[0],
+            palette.rim_cool[1],
+            palette.rim_cool[2],
+            veil_dim,
+        ],
+        warm_light: [
+            palette.warm_ember[0],
+            palette.warm_ember[1],
+            palette.warm_ember[2],
+            0.25,
+        ],
         touch_pos: [0.0, 0.0, 0.0, 0.0],
         touch_vel: [0.0, 0.0, 0.0, 0.0],
         touch_extra: [0.28, 0.0, 0.85, 0.0],
@@ -748,17 +829,36 @@ pub fn render_offscreen_png(
 
     let density_scale = (200_000.0 / targets.len() as f32).sqrt().clamp(0.70, 1.25);
     let particle_alpha = if mode == RenderMode::Veil { 0.20 } else { 0.34 };
-    let particle_size = if mode == RenderMode::Veil { 0.0022 } else { 0.0028 };
+    let particle_size = if mode == RenderMode::Veil {
+        0.0022
+    } else {
+        0.0028
+    };
     let render_u = RenderUniforms {
         view_proj: (proj_mat * view_mat).to_cols_array_2d(),
-        cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z, width as f32 / height as f32],
+        cam_pos: [
+            cam_pos.x,
+            cam_pos.y,
+            cam_pos.z,
+            width as f32 / height as f32,
+        ],
         cam_right: [right.x, right.y, right.z, particle_size * density_scale],
         cam_up: [up.x, up.y, up.z, 0.25],
-        rim_cool: [palette.rim_cool[0], palette.rim_cool[1], palette.rim_cool[2], particle_alpha * density_scale],
-        warm_ember: [palette.warm_ember[0], palette.warm_ember[1], palette.warm_ember[2], 0.0],
+        rim_cool: [
+            palette.rim_cool[0],
+            palette.rim_cool[1],
+            palette.rim_cool[2],
+            particle_alpha * density_scale,
+        ],
+        warm_ember: [
+            palette.warm_ember[0],
+            palette.warm_ember[1],
+            palette.warm_ember[2],
+            0.0,
+        ],
     };
 
-    let bytes_per_row = ((width * 4 + 255) / 256) * 256;
+    let bytes_per_row = (width * 4).div_ceil(256) * 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback"),
         size: (bytes_per_row * height) as u64,
@@ -793,7 +893,11 @@ pub fn render_offscreen_png(
                 rows_per_image: Some(height),
             },
         },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
     queue.submit(Some(encoder.finish()));
 
@@ -812,13 +916,17 @@ pub fn render_offscreen_png(
     let mut png_enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     png_enc.set_color(png::ColorType::Rgba);
     png_enc.set_depth(png::BitDepth::Eight);
-    let mut writer = png_enc.write_header().map_err(|e| format!("PNG header failed: {e}"))?;
+    let mut writer = png_enc
+        .write_header()
+        .map_err(|e| format!("PNG header failed: {e}"))?;
 
     let mut tight = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height as usize {
         let start = y * bytes_per_row as usize;
         tight.extend_from_slice(&data[start..start + (width * 4) as usize]);
     }
-    writer.write_image_data(&tight).map_err(|e| format!("PNG write failed: {e}"))?;
+    writer
+        .write_image_data(&tight)
+        .map_err(|e| format!("PNG write failed: {e}"))?;
     Ok(())
 }
